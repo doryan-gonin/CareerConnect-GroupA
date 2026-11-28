@@ -10,8 +10,19 @@ from starlette.responses import JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Receive, Scope, Send
 
+from backend.config import AI_API_BASE_URL, AI_API_KEY, AI_MOCK_MODE, AI_MODEL
 from backend.database import engine
 from backend.main import app as backend
+
+if not AI_MOCK_MODE:
+    provider_settings = {
+        "AI_API_BASE_URL": AI_API_BASE_URL,
+        "AI_API_KEY": AI_API_KEY,
+        "AI_MODEL": AI_MODEL,
+    }
+    missing = [name for name, value in provider_settings.items() if not value or not value.strip()]
+    if missing:
+        raise RuntimeError(f"Live AI requires: {', '.join(missing)}")
 
 _web_root = Path(__file__).resolve().parents[1] / "web"
 _web = StaticFiles(directory=_web_root, html=True)
