@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installed separately from releases. Never execute host scripts from the downloaded tree.
+# Installed independently of application releases. Pull only a verified CI digest.
 set -euo pipefail
 umask 077
 
@@ -16,6 +16,7 @@ config=/etc/careerconnect
 project=careerconnect-$app
 remote=https://github.com/$repo.git
 api=https://api.github.com/repos/$repo
+registry=ghcr.io/doryan-gonin/careerconnect-groupa
 export CAREERCONNECT_NETWORK=$project-edge NETWORK_ALIAS=$project CAREERCONNECT_PORT=$port
 export CAREERCONNECT_ENV_FILE=$config/$app.env
 
@@ -30,14 +31,22 @@ get_github() {
     --header 'Accept: application/vnd.github+json' "$@"
 }
 valid_sha() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
+valid_image() { [[ $1 == "$registry"@* && ${1#*@} =~ ^sha256:[0-9a-f]{64}$ ]]; }
 read_state() { if [[ -f "$state/$1" ]]; then cat -- "$state/$1"; fi; }
 
+# Local operator can hold deployments (including after a manual rollback).
+[[ -e "$state/paused" ]] && exit 0
 sha=$(branch_head)
 valid_sha "$sha" || { log 'Invalid branch head from GitHub'; exit 1; }
 current=$(read_state current)
-[[ "$sha" == "$current" ]] && exit 0
-# Local operator can hold deployments (including after a manual rollback).
-[[ -e "$state/paused" ]] && exit 0
+[[ -z "$current" ]] || jq -e 'type == "object"' <<< "$current" >/dev/null
+current_sha=$(jq -r '.commit // empty' <<< "$current")
+current_image=$(jq -r '.image // empty' <<< "$current")
+if [[ -n "$current" ]] && { ! valid_sha "$current_sha" || ! valid_image "$current_image"; }; then
+  log 'Invalid current release state; correct it before deploying'
+  exit 1
+fi
+[[ "$sha" == "$current_sha" ]] && exit 0
 recent=$(read_state failed)
 if [[ "$recent" == "$sha" ]] && find "$state/failed" -mmin -20 -print | grep -q .; then
   log "Backing off after a failed deployment of $sha"
@@ -55,30 +64,30 @@ if [[ -z "$run" ]]; then
   exit 0
 fi
 [[ "$run" =~ ^[0-9]+$ ]]
-if ! get_github "$api/actions/runs/$run/jobs?filter=latest&per_page=100" | jq -e '
-    .jobs | any(.name == "Backend" and .conclusion == "success") and
-      any(.name == "Frontend" and .conclusion == "success")' >/dev/null; then
+jobs=$(get_github "$api/actions/runs/$run/jobs?filter=latest&per_page=100")
+if ! jq -e '.jobs | any(.name == "Backend" and .conclusion == "success") and
+    any(.name == "Frontend" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
   log "CI run $run did not report both required jobs successful"
   exit 1
 fi
-
-work=$(mktemp -d "$state/build.XXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-# Build the exact verified commit without mounting server configuration or secrets.
-# Archive a fetched git object rather than a checkout (no working tree filters or hooks).
-git init --quiet --bare "$work/git"
-git --git-dir="$work/git" fetch --quiet --no-tags --depth=1 "$remote" "$sha"
-mkdir "$work/source"
-git --git-dir="$work/git" archive "$sha" | tar -xf - -C "$work/source"
-export CAREERCONNECT_IMAGE=shipyard/$project:$sha
-log "Building $sha after CI run $run"
-if ! docker build --tag "$CAREERCONNECT_IMAGE" --label "org.opencontainers.image.revision=$sha" "$work/source"; then
+image=$(jq -r --arg sha "$sha" '
+    [.jobs[] | select(.name == "Release image" and .head_sha == $sha and .conclusion == "success") |
+      .steps[] | select(.conclusion == "success" and (.name | startswith("Shipyard image "))) |
+      .name | ltrimstr("Shipyard image ")] | if length == 1 then .[] else empty end' <<< "$jobs")
+if ! valid_image "$image"; then
+  log "CI run $run did not publish a valid release digest"
+  exit 1
+fi
+export CAREERCONNECT_IMAGE=$image
+log "Pulling $image for $sha from CI run $run"
+if ! docker pull "$image" || [[ $(docker image inspect --format \
+  '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") != "$sha" ]]; then
+  log 'Could not pull the image or its revision label did not match the branch head'
   printf '%s\n' "$sha" >"$state/failed"
   exit 1
 fi
 if [[ $(branch_head) != "$sha" || -e "$state/paused" ]]; then
-  log "Not activating $sha: branch moved or deployment paused during build"
-  docker image rm "$CAREERCONNECT_IMAGE" >/dev/null || true
+  log "Not activating $sha: branch moved or deployment paused during the pull"
   exit 0
 fi
 
@@ -88,25 +97,25 @@ if compose up --detach --no-build --pull never --wait --wait-timeout 90 &&
     grep 'id="root"' >/dev/null &&
   curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$port/openapi.json" |
     jq -e '.paths["/api/auth/login"] != null' >/dev/null; then
-  old_previous=$(read_state previous)
-  if valid_sha "$current"; then printf '%s\n' "$current" >"$state/previous"; fi
-  printf '%s\n' "$sha" >"$state/current.new"
+  old_previous=$(read_state previous | jq -r '.image // empty')
+  if [[ -n "$current" ]]; then printf '%s\n' "$current" >"$state/previous"; fi
+  jq -nc --arg commit "$sha" --arg image "$image" --arg run "$run" \
+    '{commit: $commit, image: $image, run: $run}' >"$state/current.new"
   mv -f "$state/current.new" "$state/current"
   rm -f "$state/failed"
-  if valid_sha "$old_previous" && [[ "$old_previous" != "$current" && "$old_previous" != "$sha" ]]; then
-    docker image rm "shipyard/$project:$old_previous" >/dev/null || true
+  if valid_image "$old_previous" && [[ "$old_previous" != "$current_image" && "$old_previous" != "$image" ]]; then
+    docker image rm "$old_previous" >/dev/null || true
   fi
   log "Deployed $sha from CI run $run"
 else
   log "Release $sha did not pass health checks"
   compose logs --tail=50 app >&2 || true
   printf '%s\n' "$sha" >"$state/failed"
-  if valid_sha "$current"; then
-    CAREERCONNECT_IMAGE=shipyard/$project:$current compose up --detach --no-build --pull never \
-      --wait --wait-timeout 90 || log "Rollback to $current also failed; inspect container logs"
+  if [[ -n "$current_image" ]]; then
+    CAREERCONNECT_IMAGE=$current_image compose up --detach --no-build --pull never \
+      --wait --wait-timeout 90 || log "Rollback to $current_sha also failed; inspect container logs"
   else
     compose down || true
   fi
-  docker image rm "$CAREERCONNECT_IMAGE" >/dev/null || true
   exit 1
 fi
