@@ -1,0 +1,45 @@
+services:
+  app:
+    image: ${CAREERCONNECT_IMAGE:?set CAREERCONNECT_IMAGE to the published image reference}
+    # This Shipyard-only file holds the JWT secret and live AI settings.
+    # Never copy it into the build context or GitHub Actions.
+    env_file:
+      - ${CAREERCONNECT_ENV_FILE:?set CAREERCONNECT_ENV_FILE to the runtime env file}
+    environment:
+      DATABASE_URL: sqlite:////data/careerconnect.db
+      UPLOAD_DIR: /data/uploads
+      TESTING: 'false'
+      # Caddy is the only other container on this bridge. It serves the app
+      # and resolves ai.joojoo-lab.xyz to the local HTTPS gateway.
+      FORWARDED_ALLOW_IPS: '*'
+    ports:
+      - "127.0.0.1:${CAREERCONNECT_PORT:?set CAREERCONNECT_PORT to a branch-specific local port}:8080"
+    # Use a distinct Compose project name per branch to isolate persistent data.
+    volumes:
+      - data:/data
+    networks:
+      edge:
+        aliases:
+          - ${NETWORK_ALIAS:?set NETWORK_ALIAS to the app name used by Caddy}
+    user: '10001:10001'
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    restart: unless-stopped
+    # The image checks /healthz, including SQLite readiness.
+
+volumes:
+  data:
+
+networks:
+  edge:
+    external: true
+    name: ${CAREERCONNECT_NETWORK:?set CAREERCONNECT_NETWORK to this branch's external bridge}

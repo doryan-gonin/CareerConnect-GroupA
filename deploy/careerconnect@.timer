@@ -1,0 +1,11 @@
+[Unit]
+Description=Check CareerConnect %i for releases that passed GitHub CI
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,27 @@
+# Allow only inputs needed by the image build.
+*
+!README.md
+!pyproject.toml
+!uv.lock
+!src/
+!src/backend/
+!src/backend/**
+!src/frontend/
+!src/frontend/**
+!deploy/
+!deploy/app.py
+!deploy/verify_ai.py
+
+**/.env*
+**/.npmrc
+**/.venv
+**/__pycache__
+**/*.pyc
+**/*.db*
+**/node_modules
+**/dist
+**/uploads
+src/frontend/e2e
+src/frontend/playwright-report
+src/frontend/test-results
+src/frontend/coverage
