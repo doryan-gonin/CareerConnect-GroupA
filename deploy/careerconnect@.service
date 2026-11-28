@@ -11,7 +11,9 @@ StateDirectory=careerconnect-%i
 StateDirectoryMode=0700
 TimeoutStartSec=15min
 UMask=0077
+# Root's Docker config is readable for a private GHCR package, but not writable.
+Environment=DOCKER_CONFIG=/root/.docker
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=read-only

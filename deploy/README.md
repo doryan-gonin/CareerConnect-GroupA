@@ -5,11 +5,13 @@
 | `main` | `https://careerconnect.joojoo-lab.xyz` | `careerconnect-main` | `127.0.0.1:8211` |
 | `MesterM/beta` | `https://careerconnect-beta.joojoo-lab.xyz` | `careerconnect-beta` | `127.0.0.1:8212` |
 
-GitHub Actions runs `Backend` and `Frontend` on pushes and PRs. Shipyard's two timers check the branch heads every five minutes. Only the **current branch head** with a successful **push** run of `ci.yml` and both jobs successful can deploy. PR and manually dispatched runs never deploy. The host needs outbound access to GitHub and container image registries; GitHub gets no server credentials. Treat anyone who can push to a deployment branch as a deployer. Protect both branches with PR review and the `Backend` and `Frontend` required checks before exposing them to real users.
+GitHub Actions runs `Backend` and `Frontend` on pushes and PRs. The `Release image` job builds and smoke-tests the container after both pass. On a push to either branch it publishes to `ghcr.io/doryan-gonin/careerconnect-groupa` using the built-in `GITHUB_TOKEN`; PRs and manual runs never publish or deploy. No SSH or AI secrets are needed in GitHub Actions.
 
-The host builds the verified SHA, starts it with Docker Compose, then checks database readiness, the browser entrypoint, and the API. If those checks fail, it attempts to restore the previous image and waits 20 minutes before retrying that SHA. Each environment has its own network, JWT secret, and Docker volume (`careerconnect-main_data` or `careerconnect-beta_data`) holding the SQLite database and resume uploads. Both Shipyard deployments use live AI. GitHub CI stays in mock mode and does not have provider credentials.
+Shipyard checks each branch head roughly every five minutes. It pulls the immutable image digest from the successful `Release image` job for the exact current commit, verifies the image's revision label, starts it with Docker Compose, and checks database readiness, the browser entrypoint, and the API. If those checks fail, it attempts to restore the previous digest and waits 20 minutes before retrying. Treat anyone who can push to a deployment branch as a deployer. Protect both branches with PR review and require the `Backend`, `Frontend`, and `Release image` checks before exposing them to real users. Each environment has its own network, JWT secret, and Docker volume (`careerconnect-main_data` or `careerconnect-beta_data`) holding the SQLite database and resume uploads. Both Shipyard deployments use live AI. GitHub CI stays in mock mode and does not have provider credentials.
 
 ## Install after the infrastructure PRs are reviewed
+
+The first successful branch push creates the GHCR package (private by default). The package owner can make the package public so Shipyard can pull anonymously, or keep it private and grant a dedicated Shipyard account read access. For a private package, log into `ghcr.io` once on Shipyard as root using that account and a PAT with `read:packages` via `sudo docker login ghcr.io --username <account> --password-stdin`. Pass the token on stdin (not in the command line) and do not put it in GitHub Actions secrets. For a pre-existing package, confirm the repo has Actions write access in the package settings. The image contains source and built assets only, not deployment credentials or data.
 
 Copy the reviewed `deploy/` files to Shipyard. Run these commands **on Shipyard**, from the reviewed repository checkout:
 
@@ -54,11 +56,11 @@ When Caddy can reach both networks and the runtime files are ready, run `sudo sy
 ## Operate
 
 ```bash
-# See the timer schedule, force an immediate reconciliation, and see the deployed SHA.
+# See the timer schedule, force an immediate reconciliation, and see the deployed SHA and digest.
 systemctl list-timers 'careerconnect@*.timer'
 sudo systemctl start careerconnect@beta.service
 sudo journalctl -u careerconnect@beta.service -n 100 --no-pager
-sudo cat /var/lib/careerconnect-beta/current
+sudo jq . /var/lib/careerconnect-beta/current
 ```
 
 Verify the live provider from the running containers, without printing keys or using real applicant data:
@@ -69,7 +71,7 @@ for env in main beta; do
 done
 ```
 
-The database health check deliberately does not depend on gateway availability. To rotate a key, register its replacement in the gateway, update only that environment's runtime file, recreate that container, rerun the probe, then revoke the old key. To disable live calls, set `AI_MOCK_MODE=true` in the env file and recreate the container. Use the Compose command below with the deployed SHA from `current` instead of `previous`, adding `--force-recreate`. Neither action removes the data volume.
+The database health check deliberately does not depend on gateway availability. To rotate a key, register its replacement in the gateway, update only that environment's runtime file, recreate that container, rerun the probe, then revoke the old key. To disable live calls, set `AI_MOCK_MODE=true` in the env file and recreate the container. Use the Compose command below with the image digest from `current` instead of `previous`, adding `--force-recreate`. Neither action removes the data volume.
 
 For a manual rollback, pause deployments and redeploy the previous image. Replace `beta` with `main` and port `8212` with `8211` to roll back main:
 
@@ -77,13 +79,13 @@ For a manual rollback, pause deployments and redeploy the previous image. Replac
 sudo touch /var/lib/careerconnect-beta/paused
 sudo systemctl stop careerconnect@beta.timer
 # After any active reconciliation has finished:
-sha=$(sudo cat /var/lib/careerconnect-beta/previous)
-sudo env CAREERCONNECT_IMAGE="shipyard/careerconnect-beta:$sha" \
+image=$(sudo jq -er .image /var/lib/careerconnect-beta/previous)
+sudo env CAREERCONNECT_IMAGE="$image" \
   CAREERCONNECT_NETWORK=careerconnect-beta-edge NETWORK_ALIAS=careerconnect-beta \
   CAREERCONNECT_PORT=8212 CAREERCONNECT_ENV_FILE=/etc/careerconnect/beta.env \
   docker compose -p careerconnect-beta -f /etc/careerconnect/compose.yaml \
-  up -d --no-build --pull never --wait --wait-timeout 90
-printf '%s\n' "$sha" | sudo tee /var/lib/careerconnect-beta/current >/dev/null
+  up -d --no-build --pull never --wait --wait-timeout 90 &&
+  sudo cp /var/lib/careerconnect-beta/{previous,current}
 ```
 
 Resume by removing `/var/lib/careerconnect-beta/paused` and starting its timer after fixing the branch. The current successful branch head can then deploy again. Avoid `docker compose down -v`: it deletes the database and uploads.
