@@ -185,7 +185,7 @@ test("candidate starts an interview session and sends a practice answer", async 
   await expect(
     page.getByText("I enjoy solving practical problems.", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(/STAR method/)).toBeVisible();
+  await expect(page.getByText("STAR method", { exact: true })).toBeVisible();
 });
 
 test("analytics renders its candidate summary cards", async ({ page, request }) => {
