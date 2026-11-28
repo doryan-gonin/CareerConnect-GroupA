@@ -6,7 +6,7 @@ import bcrypt
 from fastapi.testclient import TestClient
 from sqlmodel import SQLModel, Session, create_engine
 from sqlalchemy.pool import StaticPool
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from backend.main import app
 from backend.database import get_session
@@ -21,7 +21,7 @@ from backend.models import (
     ApplicationStatus,
 )
 
-TEST_NOW = datetime(2026, 6, 15, 12, 0, 0) # Fixed datetime for testing purposes
+TEST_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc)  # Fixed UTC time for tests
 
 # Creates an in-memory DB with static pool to ensure the same connection
 sqlite_url = "sqlite://"
