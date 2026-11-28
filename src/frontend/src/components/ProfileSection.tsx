@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
 import { Skeleton } from "./ui/skeleton";
+import ProfileDetailsSection from "./ProfileDetailsSection";
 
 function ProfileSection({ token }: { token: string }) {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -64,8 +65,10 @@ function ProfileSection({ token }: { token: string }) {
     setIsSaving(true);
 
     try {
-      const updated = await updateProfile(token, { firstName, lastName });
+      const updated = await updateProfile(token, parsed.data);
       setProfile(updated);
+      setFirstName(updated.first_name);
+      setLastName(updated.last_name);
       setIsEditing(false);
       setSuccess("Profile updated successfully.");
     } catch (err: unknown) {
@@ -82,6 +85,21 @@ function ProfileSection({ token }: { token: string }) {
     setError("");
   }
 
+  async function handleDetailMutation(operation: () => Promise<unknown>, successMessage: string) {
+    setError("");
+    setSuccess("");
+    setIsSaving(true);
+    try {
+      await operation();
+      setProfile(await getProfile(token));
+      setSuccess(successMessage);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between border-b">
@@ -90,6 +108,7 @@ function ProfileSection({ token }: { token: string }) {
           <Button
             type="button"
             variant="link"
+            disabled={isSaving}
             onClick={() => {
               setSuccess("");
               setError("");
@@ -186,6 +205,15 @@ function ProfileSection({ token }: { token: string }) {
               </div>
             )}
           </dl>
+        )}
+
+        {!isLoading && profile && (
+          <ProfileDetailsSection
+            token={token}
+            profile={profile}
+            busy={isSaving || isEditing}
+            mutate={handleDetailMutation}
+          />
         )}
       </CardContent>
     </Card>

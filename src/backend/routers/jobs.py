@@ -5,7 +5,6 @@ from typing import Annotated, List
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
-from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, func, or_, select
 
 from backend.database import get_session
@@ -33,12 +32,12 @@ from backend.models import (
     JobViewLog,
     Profile,
     Resume,
-    SavedJob,
-    SavedJobResponse,
+    SavedJobWithUserResponse,
     SearchLog,
     User,
 )
 from backend.services.notification_service import notify_new_application_received
+from backend.services.saved_job_service import list_bookmarks, remove_bookmark, save_bookmark
 from backend.services.suggestion_service import get_cached_suggestions, refresh_suggestions
 
 router = APIRouter(tags=["Jobs"])
@@ -53,17 +52,7 @@ def _normalize_deadline(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
-def _saved_job_response(saved: SavedJob, job: Job) -> SavedJobResponse:
-    return SavedJobResponse(
-        id=saved.id,
-        user_id=saved.user_id,
-        job_id=saved.job_id,
-        saved_at=saved.saved_at,
-        job=job,
-    )
-
-
-@router.get("/saved", response_model=List[SavedJobResponse])
+@router.get("/saved", response_model=List[SavedJobWithUserResponse])
 def list_saved_jobs(
     current_user: Annotated[User, Depends(get_current_applicant)],
     session: Annotated[Session, Depends(get_session)],
@@ -74,54 +63,23 @@ def list_saved_jobs(
     item is unavailable and remove the stale bookmark. They are never returned
     by the public job search and cannot be saved again.
     """
-    rows = session.exec(
-        select(SavedJob, Job)
-        .join(Job, SavedJob.job_id == Job.id)
-        .where(SavedJob.user_id == current_user.id)
-        .order_by(col(SavedJob.saved_at).desc())
-    ).all()
-    return [_saved_job_response(saved, job) for saved, job in rows]
+    return list_bookmarks(session, current_user.id)
 
 
-@router.post("/{job_id}/save", response_model=SavedJobResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{job_id}/save", response_model=SavedJobWithUserResponse, status_code=status.HTTP_201_CREATED
+)
 def save_job(
     job_id: int,
     current_user: Annotated[User, Depends(get_current_applicant)],
     session: Annotated[Session, Depends(get_session)],
 ):
     """Bookmark an active posting; repeated saves are safely idempotent."""
-    job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    result = save_bookmark(session, current_user.id, job_id)
+    if result is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job posting not found.")
-
-    saved = session.exec(
-        select(SavedJob).where(
-            SavedJob.user_id == current_user.id,
-            SavedJob.job_id == job_id,
-        )
-    ).first()
-    if saved is None:
-        saved = SavedJob(user_id=current_user.id, job_id=job_id)
-        try:
-            # The unique constraint makes retries safe even when two browser
-            # requests race before either has committed.
-            with session.begin_nested():
-                session.add(saved)
-                session.flush()
-            session.commit()
-            session.refresh(saved)
-        except IntegrityError:
-            session.rollback()
-            saved = session.exec(
-                select(SavedJob).where(
-                    SavedJob.user_id == current_user.id,
-                    SavedJob.job_id == job_id,
-                )
-            ).first()
-            if saved is None:
-                raise
-
-    return _saved_job_response(saved, job)
+    saved, _ = result
+    return saved
 
 
 @router.delete("/{job_id}/save", status_code=status.HTTP_204_NO_CONTENT)
@@ -131,15 +89,9 @@ def unsave_job(
     session: Annotated[Session, Depends(get_session)],
 ):
     """Remove a bookmark; deleting an already-removed bookmark is harmless."""
-    saved = session.exec(
-        select(SavedJob).where(
-            SavedJob.user_id == current_user.id,
-            SavedJob.job_id == job_id,
-        )
-    ).first()
-    if saved is not None:
-        session.delete(saved)
-        session.commit()
+    remove_bookmark(session, current_user.id, job_id)
+
+
 @router.get("/mine", response_model=List[JobResponse])
 def list_my_jobs(
     current_user: Annotated[User, Depends(get_current_recruiter)],
@@ -150,9 +102,7 @@ def list_my_jobs(
     including active and closed postings.
     """
     statement = (
-        select(Job)
-        .where(Job.recruiter_id == current_user.id)
-        .order_by(col(Job.posted_at).desc())
+        select(Job).where(Job.recruiter_id == current_user.id).order_by(col(Job.posted_at).desc())
     )
 
     return session.exec(statement).all()
@@ -163,26 +113,49 @@ def refresh_job_suggestions(
     current_user: Annotated[User, Depends(get_current_applicant)],
     session: Annotated[Session, Depends(get_session)],
 ):
+    """Refresh the login-time recommendation cache on demand."""
     rows = refresh_suggestions(session, current_user)
-    return {"count": len(rows), "generated_at": max((row.generated_at for row in rows), default=None)}
+    return {
+        "count": len(rows),
+        "generated_at": max((row.generated_at for row in rows), default=None),
+    }
+
 
 @router.get("", response_model=JobListResponse)
 def list_jobs(
     session: Annotated[Session, Depends(get_session)],
-    keyword: str | None = Query(default=None, description="Search term across title, company, or description"),
-    location: str | None = Query(default=None, description="Location filter (e.g. city, province, or remote)"),
-    category: str | None = Query(default=None, description="Category filter (e.g. Software, Design, Finance)"),
-    job_type: JobType | None = Query(default=None, description="Job type (Permanent, Temporary, Contract, etc.)"),
-    job_schedule: JobSchedule | None = Query(default=None, description="Work schedule (Full-time, Part-time)"),
+    keyword: str | None = Query(
+        default=None, description="Search term across title, company, or description"
+    ),
+    location: str | None = Query(
+        default=None, description="Location filter (e.g. city, province, or remote)"
+    ),
+    category: str | None = Query(
+        default=None, description="Category filter (e.g. Software, Design, Finance)"
+    ),
+    job_type: JobType | None = Query(
+        default=None, description="Job type (Permanent, Temporary, Contract, etc.)"
+    ),
+    job_schedule: JobSchedule | None = Query(
+        default=None, description="Work schedule (Full-time, Part-time)"
+    ),
     min_salary: int | None = Query(default=None, ge=0, description="Minimum salary filter"),
     min_hours: int | None = Query(default=None, ge=0, description="Minimum hours per week"),
     max_hours: int | None = Query(default=None, ge=0, description="Maximum hours per week"),
     page: int = Query(default=1, ge=1, description="Page number"),
     limit: int = Query(default=20, ge=1, le=100, description="Items per page"),
-    sort_by: JobSortBy = Query(default=JobSortBy.POSTED_AT, description="Field to sort by (e.g. posted_at, salary)"),
-    sort_order: JobSortOrder = Query(default=JobSortOrder.DESC, description="Sort order: asc or desc"),
-    ai_suggested: bool = Query(default=False),
-    refresh_suggestions: bool = Query(default=False),
+    sort_by: JobSortBy = Query(
+        default=JobSortBy.POSTED_AT, description="Field to sort by (e.g. posted_at, salary)"
+    ),
+    sort_order: JobSortOrder = Query(
+        default=JobSortOrder.DESC, description="Sort order: asc or desc"
+    ),
+    ai_suggested: bool = Query(
+        default=False, description="Only jobs in the authenticated user's AI suggestion cache"
+    ),
+    refresh_suggestions: bool = Query(
+        default=False, description="Refresh the suggestion cache before filtering"
+    ),
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ):
     """
@@ -190,14 +163,6 @@ def list_jobs(
     Returns full job objects so clients can render listing cards without subsequent API calls.
     """
     conditions = [Job.is_active]
-    suggestion_by_job: dict[int, JobSuggestion] = {}
-    if sort_by == JobSortBy.SUGGESTION:
-        ai_suggested = True
-    if ai_suggested:
-        if current_user is None or current_user.is_recruiter:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in as an applicant to use AI suggestions.")
-        suggestion_by_job = get_cached_suggestions(session, current_user, refresh=refresh_suggestions)
-        conditions.append(Job.id.in_(list(suggestion_by_job) or [-1]))
 
     if keyword and keyword.strip():
         term = f"%{keyword.strip()}%"
@@ -247,6 +212,21 @@ def list_jobs(
             )
         )
 
+    suggestion_by_job: dict[int, JobSuggestion] = {}
+    if sort_by == JobSortBy.SUGGESTION:
+        ai_suggested = True
+    if ai_suggested:
+        if current_user is None or current_user.is_recruiter:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sign in as an applicant to use AI suggestions.",
+            )
+        suggestion_by_job = get_cached_suggestions(
+            session, current_user, refresh=refresh_suggestions
+        )
+        suggested_ids = list(suggestion_by_job)
+        conditions.append(Job.id.in_(suggested_ids or [-1]))
+
     # Total count query
     count_statement = select(func.count()).select_from(Job).where(*conditions)
     total_count = session.exec(count_statement).one()
@@ -265,16 +245,25 @@ def list_jobs(
         all_jobs = session.exec(select(Job).where(*conditions)).all()
         jobs = sorted(
             all_jobs,
-            key=lambda item: (suggestion_by_job.get(item.id).score if suggestion_by_job.get(item.id) else 0.0, item.id or 0),
+            key=lambda item: (suggestion_by_job[item.id].score, item.id),
             reverse=sort_order == JobSortOrder.DESC,
-        )[offset:offset + limit]
+        )[offset : offset + limit]
     else:
+        # Sort nulls last and break ties by ID so pagination stays stable.
         if sort_column is None:
             raise HTTPException(status_code=422, detail="Unsupported sort field")
-        primary_order = col(sort_column).asc().nullslast() if sort_order == JobSortOrder.ASC else col(sort_column).desc().nullslast()
+        primary_order = (
+            col(sort_column).asc().nullslast()
+            if sort_order == JobSortOrder.ASC
+            else col(sort_column).desc().nullslast()
+        )
         tie_breaker = col(Job.id).asc() if sort_order == JobSortOrder.ASC else col(Job.id).desc()
         jobs_statement = (
-            select(Job).where(*conditions).order_by(primary_order, tie_breaker).offset(offset).limit(limit)
+            select(Job)
+            .where(*conditions)
+            .order_by(primary_order, tie_breaker)
+            .offset(offset)
+            .limit(limit)
         )
         jobs = session.exec(jobs_statement).all()
 
@@ -292,19 +281,39 @@ def list_jobs(
             salary_min=min_salary,
             result_count=total_count,
         )
-        if(any([keyword, location, category, job_type, job_schedule, min_salary])):
+        if any([keyword, location, category, job_type, job_schedule, min_salary]):
             session.add(search_log)
             session.commit()
 
     response_jobs = []
     for job in jobs:
         suggestion = suggestion_by_job.get(job.id)
-        data = {field: getattr(job, field) for field in (
-            "id", "recruiter_id", "title", "company_name", "description", "location", "category",
-            "job_type", "job_schedule", "min_hours_per_week", "max_hours_per_week", "salary_min",
-            "salary_max", "is_active", "posted_at", "deadline")}
-        data.update(ai_suggested=bool(suggestion), suggestion_score=suggestion.score if suggestion else None,
-                    suggestion_justification=suggestion.justification if suggestion else None)
+        data = {
+            field: getattr(job, field)
+            for field in (
+                "id",
+                "recruiter_id",
+                "title",
+                "company_name",
+                "description",
+                "location",
+                "category",
+                "job_type",
+                "job_schedule",
+                "min_hours_per_week",
+                "max_hours_per_week",
+                "salary_min",
+                "salary_max",
+                "is_active",
+                "posted_at",
+                "deadline",
+            )
+        }
+        data.update(
+            ai_suggested=bool(suggestion),
+            suggestion_score=suggestion.score if suggestion else None,
+            suggestion_justification=suggestion.justification if suggestion else None,
+        )
         response_jobs.append(JobResponse(**data))
 
     return JobListResponse(
@@ -314,7 +323,6 @@ def list_jobs(
         limit=limit,
         total_pages=total_pages,
     )
-
 
 
 @router.get("/{job_id}/applications")
@@ -327,16 +335,12 @@ def get_job_applications(
     job = session.get(Job, job_id)
 
     if job is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Job not found."
-        )
+        raise HTTPException(status_code=404, detail="Job not found.")
 
     # Only the recruiter who owns the job can view applicants.
     if job.recruiter_id != current_user.id:
         raise HTTPException(
-            status_code=403,
-            detail="You can only view applicants for your own jobs."
+            status_code=403, detail="You can only view applicants for your own jobs."
         )
 
     applications = session.exec(
@@ -351,9 +355,7 @@ def get_job_applications(
         applicant = session.get(User, application.applicant_id)
 
         profile = session.exec(
-            select(Profile).where(
-                Profile.user_id == application.applicant_id
-            )
+            select(Profile).where(Profile.user_id == application.applicant_id)
         ).first()
 
         resume = (
@@ -369,24 +371,27 @@ def get_job_applications(
         first_name = profile.first_name if profile else ""
         last_name = profile.last_name if profile else ""
 
-        results.append({
-            "id": application.id,
-            "job_id": application.job_id,
-            "applicant_id": application.applicant_id,
-            "applicant_name": (
-                f"{first_name} {last_name}".strip()
-                or f"Applicant #{application.applicant_id}"
-            ),
-            "applicant_email": (
-                str(applicant.email_address) if applicant else None
-            ),
-            "resume_id": resume.id if resume else None,
-            "resume_name": resume.file_name if resume else None,
-            "cover_letter": application.cover_letter,
-            "status": application.status,
-            "applied_at": application.applied_at,
-            "updated_at": application.updated_at,
-        })
+        results.append(
+            {
+                "id": application.id,
+                "job_id": application.job_id,
+                "applicant_id": application.applicant_id,
+                "applicant_name": (
+                    f"{first_name} {last_name}".strip() or f"Applicant #{application.applicant_id}"
+                ),
+                "applicant_email": (str(applicant.email_address) if applicant else None),
+                "resume_id": resume.id if resume else None,
+                "resume_name": resume.file_name if resume else None,
+                "cover_letter": application.cover_letter,
+                "links": application.links,
+                "languages": application.languages,
+                "education": application.education,
+                "experience": application.experience,
+                "status": application.status,
+                "applied_at": application.applied_at,
+                "updated_at": application.updated_at,
+            }
+        )
 
     return results
 
@@ -402,16 +407,12 @@ def view_applicant_resume(
     job = session.get(Job, job_id)
 
     if job is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Job not found."
-        )
+        raise HTTPException(status_code=404, detail="Job not found.")
 
     # Step 2: Verify that the current recruiter owns the job.
     if job.recruiter_id != current_user.id:
         raise HTTPException(
-            status_code=403,
-            detail="You are not authorized to view this job's resumes."
+            status_code=403, detail="You are not authorized to view this job's resumes."
         )
 
     # Step 3: Find the application for this specific job.
@@ -423,16 +424,12 @@ def view_applicant_resume(
     ).first()
 
     if application is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Application not found for this job."
-        )
+        raise HTTPException(status_code=404, detail="Application not found for this job.")
 
     # Step 4: Check that a resume was submitted.
     if application.resume_id is None:
         raise HTTPException(
-            status_code=404,
-            detail="No resume was submitted with this application."
+            status_code=404, detail="No resume was submitted with this application."
         )
 
     # Step 5: Retrieve the resume and verify its owner.
@@ -444,19 +441,13 @@ def view_applicant_resume(
     ).first()
 
     if resume is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Submitted resume not found."
-        )
+        raise HTTPException(status_code=404, detail="Submitted resume not found.")
 
     # Step 6: Verify that the PDF still exists.
     resume_path = Path(resume.file_path)
 
     if not resume_path.is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="Resume file not found on server."
-        )
+        raise HTTPException(status_code=404, detail="Resume file not found on server.")
 
     # Step 7: Return the PDF for viewing.
     return FileResponse(
@@ -486,12 +477,15 @@ def get_job_by_id(
         )
 
     # Record only the first view for each authenticated user/job pair.
-    if current_user and not session.exec(
-        select(JobViewLog).where(
-            JobViewLog.user_id == current_user.id,
-            JobViewLog.job_id == job.id,
-        )
-    ).first():
+    if (
+        current_user
+        and not session.exec(
+            select(JobViewLog).where(
+                JobViewLog.user_id == current_user.id,
+                JobViewLog.job_id == job.id,
+            )
+        ).first()
+    ):
         view_log = JobViewLog(
             user_id=current_user.id,
             job_id=job.id,
@@ -620,7 +614,9 @@ def delete_job(
     return {"message": "Job posting deactivated successfully."}
 
 
-@router.post("/{job_id}/apply", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{job_id}/apply", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED
+)
 def apply_to_job(
     job_id: int,
     session: Annotated[Session, Depends(get_session)],
@@ -698,11 +694,68 @@ def apply_to_job(
 
     cover_letter = payload.cover_letter if payload else None
 
+    profile = current_user.profile
+    if payload and payload.links is not None:
+        links_snapshot = payload.links
+    elif profile:
+        links_snapshot = [
+            {"link_type": link.link_type.value, "url": link.url} for link in profile.links
+        ]
+    else:
+        links_snapshot = []
+
+    if payload and payload.languages is not None:
+        languages_snapshot = payload.languages
+    elif profile:
+        languages_snapshot = [
+            {"language": language.language, "fluency_level": language.fluency_level.value}
+            for language in profile.languages
+        ]
+    else:
+        languages_snapshot = []
+
+    if payload and payload.education is not None:
+        education_snapshot = payload.education
+    elif profile:
+        education_snapshot = [
+            {
+                "institution": e.institution,
+                "degree": e.degree,
+                "field_of_study": e.field_of_study,
+                "start_date": e.start_date.isoformat() if e.start_date else None,
+                "end_date": e.end_date.isoformat() if e.end_date else None,
+                "description": e.description,
+            }
+            for e in profile.education
+        ]
+    else:
+        education_snapshot = []
+
+    if payload and payload.experience is not None:
+        experience_snapshot = payload.experience
+    elif profile:
+        experience_snapshot = [
+            {
+                "company_name": ex.company_name,
+                "job_title": ex.job_title,
+                "start_date": ex.start_date.isoformat() if ex.start_date else None,
+                "end_date": ex.end_date.isoformat() if ex.end_date else None,
+                "description": ex.description,
+            }
+            for ex in profile.experience
+        ]
+    else:
+        experience_snapshot = []
+
     application = Application(
         job_id=job_id,
         applicant_id=current_user.id,
         resume_id=target_resume_id,
         cover_letter=cover_letter,
+        links=links_snapshot,
+        languages=languages_snapshot,
+        education=education_snapshot,
+        experience=experience_snapshot,
         status=ApplicationStatus.APPLIED,
     )
     session.add(application)
@@ -727,6 +780,10 @@ def apply_to_job(
         applicant_id=application.applicant_id,
         resume_id=application.resume_id,
         cover_letter=application.cover_letter,
+        links=application.links,
+        languages=application.languages,
+        education=application.education,
+        experience=application.experience,
         status=application.status,
         applied_at=application.applied_at,
         updated_at=application.updated_at,

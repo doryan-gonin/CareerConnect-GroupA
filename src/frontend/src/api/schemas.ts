@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROFILE_FLUENCY_LEVELS, PROFILE_LINK_TYPES } from "./types";
 import type {
   AnalyticsResponseByEndpoint,
   AnalyticsResponse,
@@ -58,6 +59,34 @@ export const tokenResponseSchema: z.ZodType<TokenResponse> = z
   })
   .passthrough();
 
+const profileLinkFields = z.object({
+  link_type: z.enum(PROFILE_LINK_TYPES),
+  url: z.string(),
+});
+const profileLanguageFields = z.object({
+  language: z.string(),
+  fluency_level: z.enum(PROFILE_FLUENCY_LEVELS),
+});
+const datedProfileFields = z.object({
+  start_date: z.iso.date().nullish(),
+  end_date: z.iso.date().nullish(),
+  description: z.string().nullish(),
+});
+const profileEducationFields = datedProfileFields.extend({
+  institution: z.string(),
+  degree: z.string(),
+  field_of_study: z.string().nullish(),
+});
+const profileExperienceFields = datedProfileFields.extend({
+  company_name: z.string(),
+  job_title: z.string(),
+});
+
+export const profileLinkSchema = profileLinkFields.extend({ id: z.number() });
+export const profileLanguageSchema = profileLanguageFields.extend({ id: z.number() });
+export const profileEducationSchema = profileEducationFields.extend({ id: z.number() });
+export const profileExperienceSchema = profileExperienceFields.extend({ id: z.number() });
+
 export const profileSchema: z.ZodType<Profile> = z
   .object({
     id: z.number(),
@@ -65,6 +94,10 @@ export const profileSchema: z.ZodType<Profile> = z
     first_name: z.string(),
     last_name: z.string(),
     last_updated: dateString.nullable().optional(),
+    links: profileLinkSchema.array().default([]),
+    languages: profileLanguageSchema.array().default([]),
+    education: profileEducationSchema.array().default([]),
+    experience: profileExperienceSchema.array().default([]),
   })
   .passthrough();
 
@@ -129,6 +162,10 @@ export const applicationSchema: z.ZodType<Application> = z
     applicant_id: z.number(),
     resume_id: z.number().nullable().optional(),
     cover_letter: z.string().nullable().optional(),
+    links: profileLinkFields.array().nullish(),
+    languages: profileLanguageFields.array().nullish(),
+    education: profileEducationFields.array().nullish(),
+    experience: profileExperienceFields.array().nullish(),
     status: applicationStatusSchema,
     applied_at: dateString,
     updated_at: dateString.nullable().optional(),
@@ -276,10 +313,62 @@ export const profileFormSchema = z
   })
   .strict();
 
+const optionalProfileText = z
+  .string()
+  .nullish()
+  .transform((value) => (value?.trim() ? value : null));
+const optionalProfileDate = z
+  .union([z.iso.date(), z.literal("")])
+  .nullish()
+  .transform((value) => value || null);
+const datedProfileFormFields = {
+  start_date: optionalProfileDate,
+  end_date: optionalProfileDate,
+  description: optionalProfileText,
+};
+
+function validateDateRange(value: { start_date: string | null; end_date: string | null }) {
+  return !value.start_date || !value.end_date || value.start_date <= value.end_date;
+}
+
+export const profileWebUrlSchema = z.url({ protocol: /^https?$/i });
+
+export const profileLinkFormSchema = profileLinkFields.extend({
+  url: z.string().trim().pipe(profileWebUrlSchema),
+});
+export const profileLanguageFormSchema = profileLanguageFields.extend({
+  language: z.string().trim().min(1, "Language is required."),
+});
+export const profileEducationFormSchema = profileEducationFields
+  .extend({
+    ...datedProfileFormFields,
+    institution: z.string().trim().min(1, "Institution is required."),
+    degree: z.string().trim().min(1, "Degree or diploma is required."),
+    field_of_study: optionalProfileText,
+  })
+  .refine(validateDateRange, {
+    message: "End date can't be before start date.",
+    path: ["end_date"],
+  });
+export const profileExperienceFormSchema = profileExperienceFields
+  .extend({
+    ...datedProfileFormFields,
+    company_name: z.string().trim().min(1, "Company name is required."),
+    job_title: z.string().trim().min(1, "Job title is required."),
+  })
+  .refine(validateDateRange, {
+    message: "End date can't be before start date.",
+    path: ["end_date"],
+  });
+
 export const applicationFormSchema = z
   .object({
     resumeId: z.number().int().positive(),
     coverLetter: z.string().max(10000).nullable(),
+    links: profileLinkFormSchema.array().optional(),
+    languages: profileLanguageFormSchema.array().optional(),
+    education: profileEducationFormSchema.array().optional(),
+    experience: profileExperienceFormSchema.array().optional(),
   })
   .strict();
 

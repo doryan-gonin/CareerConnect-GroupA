@@ -66,8 +66,9 @@ def test_notification_refresh_checks_saved_job_deadlines(client, test_user, db_s
     now = datetime.now(timezone.utc)
     job = _saved_job(db_session, test_user["id"], deadline=now + timedelta(hours=1))
     headers = _login(client, test_user)
+    assert client.delete(f"/api/jobs/{job.id}/save", headers=headers).status_code == 204
 
-    save_response = client.post(f"/api/jobs/{job.id}/save", headers=headers)
+    save_response = client.post(f"/api/saved-jobs/{job.id}", headers=headers)
     assert save_response.status_code == 201
     first = client.get("/api/notifications", headers=headers)
     second = client.get("/api/notifications", headers=headers)
@@ -75,7 +76,8 @@ def test_notification_refresh_checks_saved_job_deadlines(client, test_user, db_s
     assert first.status_code == 200
     assert second.status_code == 200
     deadline_notifications = [
-        item for item in second.json()["notifications"]
+        item
+        for item in second.json()["notifications"]
         if item["notification_type"] == NotificationType.DEADLINE_REMINDER.value
     ]
     assert len(deadline_notifications) == 1

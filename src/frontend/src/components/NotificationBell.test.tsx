@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import NotificationBell from "./NotificationBell";
@@ -68,7 +68,43 @@ describe("NotificationBell", () => {
     await waitFor(() =>
       expect(notificationsApi.markNotificationAsRead).toHaveBeenCalledWith("token", 1),
     );
-    expect(onNotificationClick).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+    await waitFor(() =>
+      expect(onNotificationClick).toHaveBeenCalledWith(expect.objectContaining({ id: 1 })),
+    );
+  });
+
+  it("refreshes the unread count while the menu is closed and stops on unmount", async () => {
+    vi.useFakeTimers();
+    try {
+      const { unmount } = render(<NotificationBell token="token" />);
+      await act(async () => {});
+      vi.mocked(notificationsApi.getNotifications).mockResolvedValue({
+        notifications: [unread, { ...read, is_read: false }],
+        unread_count: 2,
+        total_count: 2,
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(screen.getByRole("button", { name: "Notifications (2 unread)" })).toBeInTheDocument();
+      const requestCount = vi.mocked(notificationsApi.getNotifications).mock.calls.length;
+      unmount();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(notificationsApi.getNotifications).toHaveBeenCalledTimes(requestCount);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("marks a single notification read without navigating", async () => {
+    const user = userEvent.setup();
+    const onNotificationClick = vi.fn();
+    render(<NotificationBell token="token" onNotificationClick={onNotificationClick} />);
+    await user.click(await screen.findByRole("button", { name: "Notifications (1 unread)" }));
+    await user.click(screen.getByRole("button", { name: "Mark as read" }));
+    expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    expect(screen.getByText("Application update")).toBeInTheDocument();
+    expect(onNotificationClick).not.toHaveBeenCalled();
   });
 
   it("supports mark-all-read and dismiss actions", async () => {
@@ -79,12 +115,12 @@ describe("NotificationBell", () => {
     await waitFor(() =>
       expect(notificationsApi.markAllNotificationsAsRead).toHaveBeenCalledWith("token"),
     );
-    expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
 
     await user.click(screen.getAllByRole("button", { name: "Dismiss" })[0]);
     await waitFor(() =>
       expect(notificationsApi.deleteNotification).toHaveBeenCalledWith("token", 1),
     );
-    expect(screen.queryByText("Application update")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Application update")).not.toBeInTheDocument());
   });
 });

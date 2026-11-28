@@ -24,15 +24,17 @@ engine: Engine = create_engine(
     echo=False,
     connect_args=connect_args,
     pool_pre_ping=True,
-    pool_recycle=300  # Recycles connections every 5 minutes
+    pool_recycle=300,  # Recycles connections every 5 minutes
 )
 
 if is_sqlite:
+
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
+
 
 def init_db(target_engine: Engine | None = None):
     target = target_engine or engine
@@ -49,12 +51,17 @@ def init_db(target_engine: Engine | None = None):
             "ALTER TABLE job ADD COLUMN deadline TIMESTAMP WITH TIME ZONE",
             "ALTER TABLE notification ADD COLUMN dedupe_key VARCHAR",
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_notification_dedupe_key ON notification (dedupe_key)",
+            "ALTER TABLE application ADD COLUMN links JSON",
+            "ALTER TABLE application ADD COLUMN languages JSON",
+            "ALTER TABLE application ADD COLUMN education JSON",
+            "ALTER TABLE application ADD COLUMN experience JSON",
         ):
             try:
                 session.exec(text(statement))
                 session.commit()
             except Exception:
                 session.rollback()
+
 
 def get_session():
     with Session(engine) as session:

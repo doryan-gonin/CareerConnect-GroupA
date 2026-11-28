@@ -14,6 +14,7 @@ function SavedJobButton({ isSaved, isPending = false, onToggle }: SavedJobButton
       size="icon-lg"
       variant={isSaved ? "secondary" : "outline"}
       type="button"
+      data-testid="bookmark-button"
       aria-label={isSaved ? "Remove saved job" : "Save job"}
       aria-pressed={isSaved}
       disabled={isPending}

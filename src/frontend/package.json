@@ -16,6 +16,7 @@
     "test:watch": "vp test watch",
     "test:coverage": "vp test --run --coverage",
     "e2e": "vp exec playwright test",
+    "test:e2e": "npm run e2e --",
     "e2e:ui": "vp exec playwright test --ui",
     "e2e:install": "vp exec playwright install --with-deps chromium"
   },

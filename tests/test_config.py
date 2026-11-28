@@ -90,6 +90,28 @@ def test_init_db_with_target_engine():
         memory_engine.dispose()
 
 
+def test_init_db_upgrades_existing_applications_without_losing_rows(tmp_path):
+    from sqlalchemy import inspect, text
+    from sqlmodel import create_engine
+
+    from backend.database import init_db
+
+    legacy_engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    try:
+        with legacy_engine.begin() as connection:
+            connection.execute(text("CREATE TABLE application (id INTEGER PRIMARY KEY)"))
+            connection.execute(text("INSERT INTO application (id) VALUES (1)"))
+        init_db(legacy_engine)
+        init_db(legacy_engine)
+
+        columns = {column["name"] for column in inspect(legacy_engine).get_columns("application")}
+        assert {"links", "languages", "education", "experience"} <= columns
+        with legacy_engine.connect() as connection:
+            assert connection.execute(text("SELECT id, links FROM application")).one() == (1, None)
+    finally:
+        legacy_engine.dispose()
+
+
 @pytest.mark.anyio
 async def test_lifespan_respects_testing_env(monkeypatch):
     import backend.main as main_module

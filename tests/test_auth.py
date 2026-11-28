@@ -138,7 +138,12 @@ class TestRegistration:
         )
         assert response.status_code == 400
         detail = response.json()["detail"]
-        for requirement in ["no more than 72 bytes", "a lowercase letter", "a number", "a special character"]:
+        for requirement in [
+            "no more than 72 bytes",
+            "a lowercase letter",
+            "a number",
+            "a special character",
+        ]:
             assert requirement in detail
 
         short = client.post(
@@ -332,6 +337,7 @@ class TestRolePermissions:
             headers={"Authorization": f"Bearer {app_token}"},
         )
         assert app_apply.status_code == 201
+        assert app_apply.json()["cover_letter"] == "I am a candidate"
 
         # Applicant can view their applications list
         app_apps = client.get(

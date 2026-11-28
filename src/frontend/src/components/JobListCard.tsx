@@ -28,11 +28,12 @@ export default function JobListCard({
 }: Props) {
   return (
     <Card
+      data-testid="job-card"
       onClick={() => onSelect(job)}
       role="button"
       tabIndex={0}
       onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
+        if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
           onSelect(job);
         }

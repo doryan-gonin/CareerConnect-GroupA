@@ -17,12 +17,12 @@ The platform aims to centralize job-search activities and help users stay organi
 journey
 
 ## Who are we ?
-- **Armin Mohebbipour** - Frontend
+- **Armin Mohebbipour** - Backend, Testing
 - **Candys Eko** - Frontend
 - **Ron Rozenberg** - Frontend
 - **Vlad Shkuratov** - Frontend
 - **Thomas Martel** - Backend, Database, Testing, Frontend
-- **Doryan Gonin** - Scrum Master, Documentation, Backend, CI, Testing
+- **Doryan Gonin** - Scrum Master, Documentation, Backend, CI/CD, Testing
 
 Our team's workflow is detailed in our [Wiki Page](../../../wiki)
 
@@ -64,11 +64,10 @@ called by an external scheduler through the same authenticated endpoint; this
 request-driven trigger keeps deployments without a task queue free of an
 additional worker process.
 
-The React job cards and detail view expose the same bookmark actions, and the
-candidate-only `/saved` page lists bookmarks newest first. A closed posting
-stays in that list with an unavailable label so it can be removed; recruiters
-receive `403` responses for saved-job actions. Saving the same posting more
-than once is idempotent, backed by a `(user_id, job_id)` unique constraint.
+Applicants can bookmark a posting from its search result or preview. The
+dashboard’s **Saved Jobs** tab and the `/saved` page share the same list of
+bookmarks, newest first. Closed postings stay in the list so applicants can
+remove them. Recruiters cannot save jobs.
 
 ## Proposed features
 - Chat feature (recruiters can chat with applicants directly from the website)

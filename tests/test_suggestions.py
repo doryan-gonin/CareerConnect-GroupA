@@ -2,19 +2,24 @@
 
 from sqlmodel import select
 
-from backend.models import JobSuggestion, User
+from backend.models import Job, JobSuggestion, User
 from backend.services import suggestion_service
 
 
 def _token(client, user):
-    response = client.post("/api/auth/login", json={"email_address": user["email_address"], "password": user["password"]})
+    response = client.post(
+        "/api/auth/login",
+        json={"email_address": user["email_address"], "password": user["password"]},
+    )
     assert response.status_code == 200
     return response.json()["access_token"]
 
 
 def test_login_warms_cache_and_ai_filter_includes_explanation(client, test_user, test_jobs):
     token = _token(client, test_user)
-    response = client.get("/api/jobs", params={"ai_suggested": "true"}, headers={"Authorization": f"Bearer {token}"})
+    response = client.get(
+        "/api/jobs", params={"ai_suggested": "true"}, headers={"Authorization": f"Bearer {token}"}
+    )
 
     assert response.status_code == 200
     payload = response.json()
@@ -23,14 +28,61 @@ def test_login_warms_cache_and_ai_filter_includes_explanation(client, test_user,
     assert all(job["suggestion_justification"] for job in payload["jobs"])
 
 
-def test_refresh_endpoint_requires_applicant_and_replaces_cache(client, test_user, test_jobs, db_session):
+def test_refresh_endpoint_requires_applicant_and_replaces_cache(
+    client, test_user, test_jobs, db_session
+):
     token = _token(client, test_user)
-    response = client.post("/api/jobs/suggestions/refresh", headers={"Authorization": f"Bearer {token}"})
+    response = client.post(
+        "/api/jobs/suggestions/refresh", headers={"Authorization": f"Bearer {token}"}
+    )
 
     assert response.status_code == 200
     assert response.json()["count"] == len(test_jobs)
-    rows = db_session.exec(select(JobSuggestion).where(JobSuggestion.user_id == test_user["id"])).all()
+    rows = db_session.exec(
+        select(JobSuggestion).where(JobSuggestion.user_id == test_user["id"])
+    ).all()
     assert len(rows) == len(test_jobs)
+
+
+def test_refresh_clears_stale_rows_for_only_this_applicant(
+    client, test_user, second_user, test_jobs, db_session, monkeypatch
+):
+    token = _token(client, test_user)
+    _token(client, second_user)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    deactivated = db_session.get(Job, test_jobs[-1].id)
+    deactivated.is_active = False
+    db_session.commit()
+    monkeypatch.setattr(suggestion_service, "MAX_JOBS_IN_PROMPT", 2)
+    refresh = client.post("/api/jobs/suggestions/refresh", headers=headers)
+    assert refresh.status_code == 200
+    assert refresh.json()["count"] == 2
+
+    suggestions = db_session.exec(select(JobSuggestion)).all()
+    expected_ids = {job.id for job in test_jobs[-3:-1]}
+    assert {row.job_id for row in suggestions if row.user_id == test_user["id"]} == expected_ids
+    assert {row.job_id for row in suggestions if row.user_id == second_user["id"]} == {
+        job.id for job in test_jobs
+    }
+
+
+def test_ai_filter_refreshes_cache_only_once(client, test_user, test_jobs, monkeypatch):
+    token = _token(client, test_user)
+    calls = []
+
+    def refresh_once(session, user):
+        calls.append(user.id)
+        return []
+
+    monkeypatch.setattr(suggestion_service, "refresh_suggestions", refresh_once)
+    response = client.get(
+        "/api/jobs",
+        params={"sort_by": "suggestion", "refresh_suggestions": True},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert calls == [test_user["id"]]
 
 
 def test_ai_filter_requires_authentication(client, test_jobs):
@@ -53,7 +105,7 @@ def test_provider_suggestions_keeps_only_valid_rows(monkeypatch, test_jobs):
                                 '{"job_id": %d, "score": 1.4, "justification": "Strong match"},'
                                 '{"job_id": 99999, "score": 0.5, "justification": "Unknown"},'
                                 '{"job_id": %d, "score": 0.5, "justification": ""}'
-                                ']}\n'
+                                "]}\n"
                             )
                             % (test_jobs[0].id, test_jobs[1].id)
                         }

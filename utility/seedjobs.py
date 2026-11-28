@@ -14,10 +14,21 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 import bcrypt
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 
 from backend.database import engine, init_db
-from backend.models import Job, JobSchedule, JobType, Profile, User
+from backend.models import (
+    Application,
+    InterviewSession,
+    Job,
+    JobSchedule,
+    JobSuggestion,
+    JobType,
+    JobViewLog,
+    Profile,
+    SavedJob,
+    User,
+)
 
 DEMO_RECRUITER_EMAIL = "recruiter@careerconnect.com"
 DEMO_RECRUITER_PASSWORD = "Password123!"
@@ -36,6 +47,7 @@ def get_or_create_demo_recruiter(session: Session) -> User:
         recruiter = User(
             email_address=DEMO_RECRUITER_EMAIL.casefold(),
             password_hash=pw_hashed,
+            is_recruiter=True,
         )
         session.add(recruiter)
         session.commit()
@@ -53,6 +65,10 @@ def get_or_create_demo_recruiter(session: Session) -> User:
             f"Created demo recruiter account: {DEMO_RECRUITER_EMAIL} (Password: {DEMO_RECRUITER_PASSWORD})"
         )
     else:
+        if not recruiter.is_recruiter:
+            recruiter.is_recruiter = True
+            session.commit()
+            print(f"Marked existing account as recruiter: {DEMO_RECRUITER_EMAIL}")
         print(f"Using existing demo recruiter account: {DEMO_RECRUITER_EMAIL}")
 
     return recruiter
@@ -319,9 +335,19 @@ def seed_jobs(reset: bool = False):
     with Session(engine) as session:
         if reset:
             print("Resetting existing job postings...")
-            existing_jobs = session.exec(select(Job)).all()
-            for job in existing_jobs:
-                session.delete(job)
+            # Don't silently discard submitted applications or interview practice.
+            if (
+                session.exec(select(Application.id).limit(1)).first() is not None
+                or session.exec(select(InterviewSession.id).limit(1)).first() is not None
+            ):
+                raise SystemExit(
+                    "Cannot reset jobs while applications or interview sessions exist."
+                )
+            # Remove bookmarks, recommendation cache entries, and view logs before their jobs.
+            session.exec(delete(SavedJob))
+            session.exec(delete(JobSuggestion))
+            session.exec(delete(JobViewLog))
+            session.exec(delete(Job))
             session.commit()
             print("Cleared all job records.")
 

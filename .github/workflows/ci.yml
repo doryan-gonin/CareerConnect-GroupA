@@ -82,8 +82,20 @@ jobs:
       - name: Run frontend unit tests
         run: vp test --run --passWithNoTests
 
-      # Playwright remains a separate browser runner. Run it through vp exec
-      # when a checkout supplies a Playwright config and dependency.
+      # Playwright starts the FastAPI backend with a temporary database.
+      - name: Set up Python for Playwright
+        if: ${{ hashFiles('src/frontend/playwright.config.*') != '' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: ".python-version"
+
+      - name: Install uv for Playwright
+        if: ${{ hashFiles('src/frontend/playwright.config.*') != '' }}
+        uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
       - name: Run Playwright E2E tests
         if: ${{ hashFiles('src/frontend/playwright.config.*') != '' }}
         run: |
