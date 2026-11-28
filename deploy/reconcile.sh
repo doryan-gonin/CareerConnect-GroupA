@@ -39,12 +39,15 @@ read_state() { if [[ -f "$state/$1" ]]; then cat -- "$state/$1"; fi; }
 sha=$(branch_head)
 valid_sha "$sha" || { log 'Invalid branch head from GitHub'; exit 1; }
 current=$(read_state current)
-[[ -z "$current" ]] || jq -e 'type == "object"' <<< "$current" >/dev/null
-current_sha=$(jq -r '.commit // empty' <<< "$current")
-current_image=$(jq -r '.image // empty' <<< "$current")
-if [[ -n "$current" ]] && { ! valid_sha "$current_sha" || ! valid_image "$current_image"; }; then
-  log 'Invalid current release state; correct it before deploying'
-  exit 1
+current_sha=''
+current_image=''
+if [[ -n "$current" ]]; then
+  current_sha=$(jq -er '.commit' <<< "$current")
+  current_image=$(jq -er '.image' <<< "$current")
+  if ! valid_sha "$current_sha" || ! valid_image "$current_image"; then
+    log 'Invalid current release state; correct it before deploying'
+    exit 1
+  fi
 fi
 [[ "$sha" == "$current_sha" ]] && exit 0
 recent=$(read_state failed)
