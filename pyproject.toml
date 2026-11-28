@@ -6,33 +6,38 @@ readme = "README.md"
 authors = [
     { name = "Thomas", email = "tom.laripo@gmail.com" }
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.15,<3.16"
 dependencies = [
     "bcrypt>=5.0.0",
-    "fastapi[standard]>=0.141.1",
-    "pyjwt>=2.15.0",
-    "python-dotenv>=1.2.3",
-    "sqlmodel>=0.0.44",
-    "psycopg[binary]>=3.1.0",
-    "httpx>=0.28.1",
-    "pypdf>=5.0.0",
+    "fastapi>=0.165.0",
+    "email-validator>=2.4.0",
+    "pyjwt>=2.15.1",
+    "python-dotenv>=1.2.4",
+    "sqlmodel>=0.0.50",
+    "psycopg[binary]>=3.3.9",
+    "httpx>=0.29.0",
+    "pypdf>=7.2.0",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.55.0",
 ]
 
 [tool.uv]
 package = false
+prerelease = "disallow"
 
 [project.scripts]
 backend = "backend:main"
 
 [build-system]
-requires = ["uv_build>=0.12.17,<0.13.0"]
+requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx2>=2.16.0",
+    "fastapi-cli>=0.0.34",
+    "httpx2>=2.16.2",
     "pytest>=9.2.0",
-    "ruff>=0.14.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
@@ -42,7 +47,7 @@ filterwarnings = [
 ]
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py315"
 line-length = 100
 
 [tool.ruff.lint]

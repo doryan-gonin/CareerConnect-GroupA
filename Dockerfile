@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-FROM node:24-bookworm-slim AS frontend
+FROM node:26.13.1-bookworm-slim AS frontend
+RUN npm install --global npm@12.2.3
 WORKDIR /build
 COPY src/frontend/package.json src/frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -8,11 +9,11 @@ COPY src/frontend/ ./
 RUN VITE_API_BASE_URL=/. npm run build
 
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
-FROM python:3.14-slim-bookworm AS python
+FROM python:3.15.2-slim-bookworm AS python
 
 FROM python AS dependencies
 COPY --from=uv /uv /usr/local/bin/uv
-ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PYTHON=python3.14
+ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PYTHON=python3.15.2
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
