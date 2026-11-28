@@ -10,6 +10,7 @@
 !src/frontend/**
 !deploy/
 !deploy/app.py
+!deploy/verify_ai.py
 
 **/.env*
 **/.npmrc

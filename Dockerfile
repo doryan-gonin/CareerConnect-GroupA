@@ -32,7 +32,7 @@ RUN groupadd --gid 10001 app \
 COPY --from=dependencies /app/.venv ./.venv
 COPY --from=frontend /build/dist ./web
 COPY src/backend ./src/backend
-COPY deploy/app.py ./deploy/app.py
+COPY deploy/app.py deploy/verify_ai.py ./deploy/
 USER 10001:10001
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=4s --start-period=15s --retries=3 \
