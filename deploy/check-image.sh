@@ -10,9 +10,16 @@ container=$(docker run --detach --rm --publish 127.0.0.1::8080 --read-only \
 trap 'docker rm -f "$container" >/dev/null' EXIT
 port=$(docker port "$container" 8080/tcp | cut -d: -f2)
 base_url=http://127.0.0.1:$port
-if ! curl --fail --silent --show-error --retry 20 --retry-connrefused \
-  --retry-max-time 30 --max-time 3 "$base_url/healthz" | jq -e '.status == "ok"' >/dev/null; then
-  docker logs "$container" >&2
+ready=false
+for (( attempt=0; attempt<30; attempt++ )); do
+  if curl --fail --silent --max-time 2 "$base_url/healthz" | jq -e '.status == "ok"' >/dev/null; then
+    ready=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$ready" == false ]]; then
+  docker logs "$container" >&2 || true
   exit 1
 fi
 curl --fail --silent --show-error --max-time 5 "$base_url/jobs" | grep 'id="root"' >/dev/null
