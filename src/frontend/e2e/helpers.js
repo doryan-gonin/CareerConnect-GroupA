@@ -52,6 +52,18 @@ export async function createJob(request, recruiter, overrides = {}) {
   );
 }
 
+export async function closeJob(request, recruiter, jobId) {
+  await json(await request.delete(`${API}/jobs/${jobId}`, { headers: recruiter.headers }));
+}
+
+export async function getSavedJobIds(request, candidate) {
+  return json(await request.get(`${API}/saved-jobs/ids`, { headers: candidate.headers }));
+}
+
+export async function saveJobViaApi(request, candidate, jobId) {
+  await json(await request.post(`${API}/saved-jobs/${jobId}`, { headers: candidate.headers }));
+}
+
 export async function createResume(request, candidate) {
   return json(
     await request.post(`${API}/profiles/me/resumes`, {

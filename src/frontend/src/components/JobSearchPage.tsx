@@ -5,7 +5,7 @@ import MarkdownView from "./MarkdownView";
 import JobListCard from "./JobListCard";
 import { recordJobView, saveJob, unsaveJob } from "../api/jobs";
 import SavedJobButton from "./SavedJobButton";
-import type { Job } from "../api/types";
+import type { Job, Notification } from "../api/types";
 import { useCandidateJobMetadata } from "../hooks/useCandidateJobMetadata";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
@@ -22,6 +22,7 @@ type Props = {
   onViewJob?: (jobId: number) => void;
   onApplyJob?: (jobId: number) => void;
   isRecruiter?: boolean;
+  onNotificationClick?: (notification: Notification) => void | Promise<void>;
 };
 
 type Pagination = {
@@ -41,12 +42,13 @@ function JobSearchPage({
   onViewJob,
   onApplyJob,
   isRecruiter = false,
+  onNotificationClick,
 }: Props) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
   const [pagination, setPagination] = useState<Pagination | null>(null);
-  const [savingJobId, setSavingJobId] = useState<number | null>(null);
+  const [pendingSaveIds, setPendingSaveIds] = useState(() => new Set<number>());
   const [savedOverrides, setSavedOverrides] = useState<Record<number, boolean>>({});
   const [saveError, setSaveError] = useState("");
   const { data: metadata } = useCandidateJobMetadata(token, Boolean(token) && !isRecruiter);
@@ -55,21 +57,29 @@ function JobSearchPage({
   const selectedStatus = selectedJob ? statusByJobId[selectedJob.id] : null;
 
   async function handleToggleSaved(jobId: number) {
-    if (isRecruiter || savingJobId === jobId) return;
+    if (isRecruiter || pendingSaveIds.has(jobId)) return;
+    const wasSaved = Boolean(savedByJobId[jobId]);
+    const previousOverride = savedOverrides[jobId];
     setSaveError("");
-    setSavingJobId(jobId);
+    setPendingSaveIds((current) => new Set(current).add(jobId));
+    setSavedOverrides((current) => ({ ...current, [jobId]: !wasSaved }));
     try {
-      if (savedByJobId[jobId]) {
-        await unsaveJob(token, jobId);
-        setSavedOverrides((current) => ({ ...current, [jobId]: false }));
-      } else {
-        await saveJob(token, jobId);
-        setSavedOverrides((current) => ({ ...current, [jobId]: true }));
-      }
+      if (wasSaved) await unsaveJob(token, jobId);
+      else await saveJob(token, jobId);
     } catch (error) {
+      setSavedOverrides((current) => {
+        const next = { ...current };
+        if (previousOverride === undefined) delete next[jobId];
+        else next[jobId] = previousOverride;
+        return next;
+      });
       setSaveError(error instanceof Error ? error.message : "Failed to update saved job.");
     } finally {
-      setSavingJobId(null);
+      setPendingSaveIds((current) => {
+        const next = new Set(current);
+        next.delete(jobId);
+        return next;
+      });
     }
   }
 
@@ -108,6 +118,7 @@ function JobSearchPage({
         isLoggingOut={isLoggingOut}
         onNavigateDashboard={onNavigateDashboard}
         onNavigateSavedJobs={onNavigateSavedJobs}
+        onNotificationClick={onNotificationClick}
       />
       <div className="mx-auto flex max-w-5xl gap-6 px-4 py-8">
         <div className="flex flex-col gap-3">
@@ -137,7 +148,7 @@ function JobSearchPage({
               isSelected={selectedJob?.id === job.id}
               isRecruiter={isRecruiter}
               isSaved={Boolean(savedByJobId[job.id])}
-              isPending={savingJobId === job.id}
+              isPending={pendingSaveIds.has(job.id)}
               applicationStatus={statusByJobId[job.id]}
               onSelect={handleSelectJob}
               onToggleSaved={() => void handleToggleSaved(job.id)}
@@ -236,7 +247,7 @@ function JobSearchPage({
                   {!isRecruiter && (
                     <SavedJobButton
                       isSaved={Boolean(savedByJobId[selectedJob.id])}
-                      isPending={savingJobId === selectedJob.id}
+                      isPending={pendingSaveIds.has(selectedJob.id)}
                       onToggle={() => handleToggleSaved(selectedJob.id)}
                     />
                   )}

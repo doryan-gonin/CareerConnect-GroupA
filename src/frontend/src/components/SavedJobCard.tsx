@@ -1,6 +1,7 @@
 import SavedJobButton from "./SavedJobButton";
 import type { SavedJob } from "../api/types";
 import { Alert, AlertDescription } from "./ui/alert";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader } from "./ui/card";
 import { cn } from "cn";
@@ -16,10 +17,13 @@ export default function SavedJobCard({ savedJob, isPending, onRemove, onView }: 
   const { job_id: jobId, job } = savedJob;
   const inactive = !job.is_active;
   return (
-    <Card className={cn(inactive && "border-destructive/40")}>
+    <Card data-testid="saved-job-item" className={cn(inactive && "border-destructive/40")}>
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <div>
-          <h2 className="font-heading text-base leading-snug font-medium">{job.title}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-heading text-base leading-snug font-medium">{job.title}</h2>
+            {inactive && <Badge variant="secondary">Closed</Badge>}
+          </div>
           <p className="text-sm text-muted-foreground">{job.company_name}</p>
         </div>
         <SavedJobButton isSaved isPending={isPending} onToggle={() => onRemove(jobId)} />

@@ -46,12 +46,13 @@ def test_recruiter_can_review_applications_and_resume(
     assert listing.json()[0]["id"] == application_id
     assert listing.json()[0]["applicant_email"] == applicant["email_address"]
 
-    assert client.get(
-        f"/api/jobs/{job_id}/applications", headers=applicant_headers
-    ).status_code == 403
-    assert client.get(
-        f"/api/jobs/{job_id}/applications", headers=other_recruiter_headers
-    ).status_code == 403
+    assert (
+        client.get(f"/api/jobs/{job_id}/applications", headers=applicant_headers).status_code == 403
+    )
+    assert (
+        client.get(f"/api/jobs/{job_id}/applications", headers=other_recruiter_headers).status_code
+        == 403
+    )
     assert client.get("/api/jobs/99999/applications", headers=recruiter_headers).status_code == 404
 
     resume_path = tmp_path / "applicant_resume.pdf"
@@ -71,16 +72,25 @@ def test_recruiter_can_review_applications_and_resume(
     assert download.status_code == 200
     assert download.content.startswith(b"%PDF")
 
-    assert client.get(
-        f"/api/jobs/{job_id}/applications/99999/resume", headers=recruiter_headers
-    ).status_code == 404
-    assert client.get(
-        "/api/jobs/99999/applications/99999/resume", headers=recruiter_headers
-    ).status_code == 404
-    assert client.get(
-        f"/api/jobs/{job_id}/applications/{application_id}/resume",
-        headers=other_recruiter_headers,
-    ).status_code == 403
+    assert (
+        client.get(
+            f"/api/jobs/{job_id}/applications/99999/resume", headers=recruiter_headers
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            "/api/jobs/99999/applications/99999/resume", headers=recruiter_headers
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            f"/api/jobs/{job_id}/applications/{application_id}/resume",
+            headers=other_recruiter_headers,
+        ).status_code
+        == 403
+    )
 
 
 def test_recruiter_job_update_delete_and_view_deduplication(
@@ -123,14 +133,19 @@ def test_recruiter_job_update_delete_and_view_deduplication(
         headers=other_recruiter_headers,
     )
     assert forbidden.status_code == 403
-    assert client.put(
-        "/api/jobs/99999", json={"title": "Missing"}, headers=recruiter_headers
-    ).status_code == 404
+    assert (
+        client.put(
+            "/api/jobs/99999", json={"title": "Missing"}, headers=recruiter_headers
+        ).status_code
+        == 404
+    )
 
     assert client.get(f"/api/jobs/{job_id}", headers=applicant_headers).status_code == 200
     assert client.get(f"/api/jobs/{job_id}", headers=applicant_headers).status_code == 200
     views = db_session.exec(
-        select(JobViewLog).where(JobViewLog.user_id == second_user["id"], JobViewLog.job_id == job_id)
+        select(JobViewLog).where(
+            JobViewLog.user_id == second_user["id"], JobViewLog.job_id == job_id
+        )
     ).all()
     assert len(views) == 1
 
@@ -195,4 +210,3 @@ def test_record_view_and_apply_validation(client, recruiter_user, second_user, d
         headers=applicant_headers,
     )
     assert duplicate.status_code == 409
-

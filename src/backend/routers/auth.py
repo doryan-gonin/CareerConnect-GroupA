@@ -167,6 +167,7 @@ def login_user(payload: UserLogin, session: Annotated[Session, Depends(get_sessi
         expires_delta=access_token_expires,
     )
 
+    # Warm recommendations at login, but don't make sign-in depend on the provider.
     if not user.is_recruiter:
         try:
             refresh_suggestions(session, user)

@@ -3,8 +3,11 @@ import { getCurrentUser } from "../api/auth";
 import { useEffect, useRef, useState } from "react";
 import { getProfile, getResumes, updateProfile, uploadResume } from "../api/profiles";
 import { applicationFormSchema } from "../api/schemas";
-import type { Job, Profile, Resume, User } from "../api/types";
+import type { ApplicationSubmission, Job, Profile, Resume, User } from "../api/types";
 import type { ChangeEvent, FormEvent } from "react";
+import ApplicationProfileDetails from "./ApplicationProfileDetails";
+import { createApplicationProfileDraft } from "./profileDetailDrafts";
+import type { ApplicationProfileDraft } from "./profileDetailDrafts";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
@@ -21,15 +24,13 @@ type ApplicationFormProps = {
   token: string;
   job?: Job | null;
   onBack: () => void;
-  onSubmitApplication?: (input: {
-    job_id: number;
-    resume_id: number;
-  }) => Promise<unknown> | unknown;
+  onSubmitApplication?: (input: ApplicationSubmission) => Promise<unknown> | unknown;
 };
 
 function ApplicationForm({ token, job, onBack, onSubmitApplication }: ApplicationFormProps) {
   const [resumes, setResumes] = useState<Resume[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileDraft, setProfileDraft] = useState<ApplicationProfileDraft | null>(null);
   const [profileLoading, setProfileLoading] = useState(() => Boolean(token));
   const [selectedResumeId, setSelectedResumeId] = useState("");
   const [nameEdit, setNameEdit] = useState<string | null>(null);
@@ -83,12 +84,14 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
 
     async function loadProfile() {
       setProfileLoading(true);
+      setProfileDraft(null);
 
       try {
         const data = await getProfile(token);
 
         if (active) {
           setProfile(data);
+          setProfileDraft(createApplicationProfileDraft(data));
         }
       } catch (err: unknown) {
         if (active) {
@@ -229,7 +232,15 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (alreadyApplied || checkingApplication) {
+    if (
+      alreadyApplied ||
+      checkingApplication ||
+      profileLoading ||
+      isSubmitting ||
+      isUploading ||
+      isLoading ||
+      resumeMode === "new"
+    ) {
       return;
     }
 
@@ -251,9 +262,17 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
     const parsedApplication = applicationFormSchema.safeParse({
       resumeId: Number(selectedResumeId),
       coverLetter: null,
+      ...(profileDraft && {
+        links: profileDraft.links.map((row) => row.value),
+        languages: profileDraft.languages.map((row) => row.value),
+        education: profileDraft.education.map((row) => row.value),
+        experience: profileDraft.experience.map((row) => row.value),
+      }),
     });
     if (!parsedApplication.success) {
-      setError(parsedApplication.error.issues[0]?.message ?? "Please select a valid resume.");
+      setError(
+        parsedApplication.error.issues[0]?.message ?? "Please check the application details.",
+      );
       return;
     }
 
@@ -268,9 +287,12 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
         await updateProfile(token, { firstName, lastName: rest.join(" ") });
       }
 
+      const { resumeId, coverLetter, ...snapshot } = parsedApplication.data;
       await onSubmitApplication({
         job_id: job.id,
-        resume_id: parsedApplication.data.resumeId,
+        resume_id: resumeId,
+        cover_letter: coverLetter,
+        ...snapshot,
       });
 
       setSuccess("Your application was submitted successfully!");
@@ -319,7 +341,7 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
           </Alert>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-5">
+        <form noValidate onSubmit={handleSubmit} className="mt-6 flex flex-col gap-5">
           <div className="rounded-lg border p-4">
             <h2 className="mb-3 text-lg font-medium">Applicant Information</h2>
 
@@ -435,6 +457,13 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
               )}
             </div>
           )}
+          {!alreadyApplied && !checkingApplication && profileDraft && (
+            <ApplicationProfileDetails
+              draft={profileDraft}
+              onChange={setProfileDraft}
+              disabled={isSubmitting}
+            />
+          )}
           {checkingApplication ? (
             <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
               <Skeleton className="h-4 w-4 rounded-full" />
@@ -457,6 +486,7 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
                 isSubmitting ||
                 isUploading ||
                 isLoading ||
+                profileLoading ||
                 !selectedResumeId ||
                 resumeMode === "new"
               }

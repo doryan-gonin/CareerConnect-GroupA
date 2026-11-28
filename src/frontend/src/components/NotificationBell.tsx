@@ -31,6 +31,8 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }
 
+const POLL_INTERVAL_MS = 60_000;
+
 interface NotificationBellProps {
   token: string;
   onNotificationClick?: (notification: AppNotification) => void | Promise<void>;
@@ -82,7 +84,31 @@ function NotificationBell({ token, onNotificationClick }: NotificationBellProps)
     };
   }, [token]);
 
-  async function handleNotificationClick(notification: AppNotification) {
+  useEffect(() => {
+    if (!token || isOpen) return;
+    const controller = new AbortController();
+    let pending = false;
+    const timer = window.setInterval(async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const data = await getNotifications(token, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setNotifications(data.notifications);
+        setUnreadCount(data.unread_count);
+      } catch {
+        // Leave the current count in place; opening the menu retries and shows errors.
+      } finally {
+        pending = false;
+      }
+    }, POLL_INTERVAL_MS);
+    return () => {
+      window.clearInterval(timer);
+      controller.abort();
+    };
+  }, [isOpen, token]);
+
+  async function handleNotificationClick(notification: AppNotification, navigate: boolean) {
     setActionId(notification.id);
     try {
       if (!notification.is_read) {
@@ -92,8 +118,10 @@ function NotificationBell({ token, onNotificationClick }: NotificationBellProps)
         );
         setUnreadCount((count) => Math.max(0, count - 1));
       }
-      setIsOpen(false);
-      await onNotificationClick?.(notification);
+      if (navigate) {
+        setIsOpen(false);
+        await onNotificationClick?.(notification);
+      }
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -212,7 +240,7 @@ function NotificationBell({ token, onNotificationClick }: NotificationBellProps)
                 >
                   <button
                     type="button"
-                    onClick={() => void handleNotificationClick(notification)}
+                    onClick={() => void handleNotificationClick(notification, true)}
                     disabled={actionId === notification.id}
                     className="min-w-0 flex-1 text-left transition hover:text-primary disabled:cursor-wait"
                   >
@@ -240,15 +268,27 @@ function NotificationBell({ token, onNotificationClick }: NotificationBellProps)
                       {formatNotificationDate(notification.created_at)}
                     </span>
                   </button>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={(event) => void handleDismiss(event, notification.id)}
-                    disabled={actionId === notification.id}
-                    className="shrink-0 text-muted-foreground hover:text-destructive"
-                  >
-                    Dismiss
-                  </Button>
+                  <div className="flex shrink-0 flex-col items-end">
+                    {!notification.is_read && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => void handleNotificationClick(notification, false)}
+                        disabled={actionId === notification.id}
+                      >
+                        Mark as read
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={(event) => void handleDismiss(event, notification.id)}
+                      disabled={actionId === notification.id}
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      Dismiss
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

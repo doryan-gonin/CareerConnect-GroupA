@@ -1,6 +1,22 @@
 import { apiRequest } from "./client";
-import { emptyResponseSchema, profileSchema, resumeSchema } from "./schemas";
-import type { Profile, ProfileUpdate, Resume } from "./types";
+import {
+  emptyResponseSchema,
+  profileEducationSchema,
+  profileExperienceSchema,
+  profileLanguageSchema,
+  profileLinkSchema,
+  profileSchema,
+  resumeSchema,
+} from "./schemas";
+import type {
+  Profile,
+  ProfileEducationInput,
+  ProfileExperienceInput,
+  ProfileLanguageInput,
+  ProfileLinkInput,
+  ProfileUpdate,
+  Resume,
+} from "./types";
 
 const PROFILE_PATH = "/api/profiles/me";
 
@@ -24,6 +40,71 @@ export function updateProfile(
     fallbackError: "Failed to update profile.",
     schema: profileSchema,
   });
+}
+
+export function addProfileLink(token: string, body: ProfileLinkInput) {
+  return apiRequest(`${PROFILE_PATH}/links`, {
+    token,
+    method: "POST",
+    body,
+    fallbackError: "Failed to add link.",
+    schema: profileLinkSchema,
+  });
+}
+
+export function addProfileLanguage(token: string, body: ProfileLanguageInput) {
+  return apiRequest(`${PROFILE_PATH}/languages`, {
+    token,
+    method: "POST",
+    body,
+    fallbackError: "Failed to add language.",
+    schema: profileLanguageSchema,
+  });
+}
+
+export function addProfileEducation(token: string, body: ProfileEducationInput) {
+  return apiRequest(`${PROFILE_PATH}/education`, {
+    token,
+    method: "POST",
+    body,
+    fallbackError: "Failed to add education.",
+    schema: profileEducationSchema,
+  });
+}
+
+export function addProfileExperience(token: string, body: ProfileExperienceInput) {
+  return apiRequest(`${PROFILE_PATH}/experience`, {
+    token,
+    method: "POST",
+    body,
+    fallbackError: "Failed to add experience.",
+    schema: profileExperienceSchema,
+  });
+}
+
+function deleteProfileDetail(token: string, path: string, id: number, fallbackError: string) {
+  return apiRequest(`${PROFILE_PATH}/${path}/${id}`, {
+    token,
+    method: "DELETE",
+    fallbackError,
+    schema: emptyResponseSchema,
+  });
+}
+
+export function deleteProfileLink(token: string, id: number) {
+  return deleteProfileDetail(token, "links", id, "Failed to delete link.");
+}
+
+export function deleteProfileLanguage(token: string, id: number) {
+  return deleteProfileDetail(token, "languages", id, "Failed to delete language.");
+}
+
+export function deleteProfileEducation(token: string, id: number) {
+  return deleteProfileDetail(token, "education", id, "Failed to delete education.");
+}
+
+export function deleteProfileExperience(token: string, id: number) {
+  return deleteProfileDetail(token, "experience", id, "Failed to delete experience.");
 }
 
 export async function getResumes(token: string): Promise<Resume[]> {

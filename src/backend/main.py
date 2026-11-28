@@ -6,7 +6,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.database import init_db
-from backend.routers import analytics, applications, auth, interview, jobs, notifications, profiles
+from backend.routers import (
+    analytics,
+    applications,
+    auth,
+    interview,
+    jobs,
+    notifications,
+    profiles,
+    saved_jobs,
+)
 
 
 @asynccontextmanager
@@ -37,6 +46,7 @@ app.include_router(applications.router, prefix="/api/applications")
 app.include_router(analytics.router, prefix="/api/analytics")
 app.include_router(notifications.router, prefix="/api/notifications")
 app.include_router(interview.router, prefix="/api/interview")
+app.include_router(saved_jobs.router, prefix="/api/saved-jobs")
 
 
 @app.get("/")

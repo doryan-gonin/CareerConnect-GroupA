@@ -6,7 +6,7 @@ from enum import Enum
 from typing import List, Optional
 
 from pydantic import EmailStr
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import JSON, Column, UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
 # ENUMS
@@ -65,6 +65,19 @@ class AnalyticsGranularity(str, Enum):
     MONTH = "month"
 
 
+class LinkType(str, Enum):
+    GITHUB = "github"
+    LINKEDIN = "linkedin"
+    PERSONAL_WEBSITE = "personal_website"
+
+
+class FluencyLevel(str, Enum):
+    BASIC = "Basic"
+    INTERMEDIATE = "Intermediate"
+    FLUENT = "Fluent"
+    NATIVE = "Native"
+
+
 # TABLES
 
 
@@ -93,6 +106,55 @@ class Profile(SQLModel, table=True):
     last_updated: datetime | None = Field(default=None)
 
     user: User | None = Relationship(back_populates="profile")
+    links: List["ProfileLink"] = Relationship(back_populates="profile")
+    languages: List["ProfileLanguage"] = Relationship(back_populates="profile")
+    education: List["ProfileEducation"] = Relationship(back_populates="profile")
+    experience: List["ProfileExperience"] = Relationship(back_populates="profile")
+
+
+class ProfileLink(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("profile_id", "link_type", name="uq_profile_link_type"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    profile_id: int = Field(foreign_key="profile.id", index=True, nullable=False)
+    link_type: LinkType = Field(nullable=False)
+    url: str = Field(nullable=False)
+
+    profile: Profile | None = Relationship(back_populates="links")
+
+
+class ProfileLanguage(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    profile_id: int = Field(foreign_key="profile.id", index=True, nullable=False)
+    language: str = Field(nullable=False)
+    fluency_level: FluencyLevel = Field(nullable=False)
+
+    profile: Profile | None = Relationship(back_populates="languages")
+
+
+class ProfileEducation(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    profile_id: int = Field(foreign_key="profile.id", index=True, nullable=False)
+    institution: str = Field(nullable=False)
+    degree: str = Field(nullable=False)
+    field_of_study: str | None = Field(default=None)
+    start_date: date | None = Field(default=None)
+    end_date: date | None = Field(default=None)
+    description: str | None = Field(default=None)
+
+    profile: Profile | None = Relationship(back_populates="education")
+
+
+class ProfileExperience(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    profile_id: int = Field(foreign_key="profile.id", index=True, nullable=False)
+    company_name: str = Field(nullable=False)
+    job_title: str = Field(nullable=False)
+    start_date: date | None = Field(default=None)
+    end_date: date | None = Field(default=None)
+    description: str | None = Field(default=None)
+
+    profile: Profile | None = Relationship(back_populates="experience")
 
 
 class RevokedToken(SQLModel, table=True):
@@ -140,9 +202,7 @@ class Job(SQLModel, table=True):
 class SavedJob(SQLModel, table=True):
     """A candidate's bookmark for a job posting."""
 
-    __table_args__ = (
-        UniqueConstraint("user_id", "job_id", name="uq_saved_job_user_job"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "job_id", name="uq_saved_job_user_job"),)
 
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True, nullable=False)
@@ -161,6 +221,10 @@ class Application(SQLModel, table=True):
     applicant_id: int = Field(foreign_key="user.id", index=True, nullable=False)
     resume_id: int | None = Field(default=None, foreign_key="resume.id", index=True)
     cover_letter: str | None = Field(default=None)
+    links: list[dict] | None = Field(default=None, sa_column=Column(JSON))
+    languages: list[dict] | None = Field(default=None, sa_column=Column(JSON))
+    education: list[dict] | None = Field(default=None, sa_column=Column(JSON))
+    experience: list[dict] | None = Field(default=None, sa_column=Column(JSON))
     status: ApplicationStatus = Field(default=ApplicationStatus.APPLIED, index=True, nullable=False)
     applied_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime | None = Field(default=None)
@@ -279,6 +343,64 @@ class TokenData(SQLModel):
 
 
 # PROFILE CLASSES
+class ProfileLinkCreate(SQLModel):
+    link_type: LinkType
+    url: str
+
+
+class ProfileLinkResponse(SQLModel):
+    id: int
+    link_type: LinkType
+    url: str
+
+
+class ProfileLanguageCreate(SQLModel):
+    language: str
+    fluency_level: FluencyLevel
+
+
+class ProfileLanguageResponse(SQLModel):
+    id: int
+    language: str
+    fluency_level: FluencyLevel
+
+
+class ProfileEducationCreate(SQLModel):
+    institution: str
+    degree: str
+    field_of_study: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    description: str | None = None
+
+
+class ProfileEducationResponse(SQLModel):
+    id: int
+    institution: str
+    degree: str
+    field_of_study: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    description: str | None = None
+
+
+class ProfileExperienceCreate(SQLModel):
+    company_name: str
+    job_title: str
+    start_date: date | None = None
+    end_date: date | None = None
+    description: str | None = None
+
+
+class ProfileExperienceResponse(SQLModel):
+    id: int
+    company_name: str
+    job_title: str
+    start_date: date | None = None
+    end_date: date | None = None
+    description: str | None = None
+
+
 class ProfileUpdate(SQLModel):
     first_name: str | None = None
     last_name: str | None = None
@@ -290,6 +412,10 @@ class ProfileResponse(SQLModel):
     first_name: str
     last_name: str
     last_updated: datetime | None = None
+    links: List[ProfileLinkResponse] = []
+    languages: List[ProfileLanguageResponse] = []
+    education: List[ProfileEducationResponse] = []
+    experience: List[ProfileExperienceResponse] = []
 
 
 # JOB CLASSES
@@ -346,14 +472,6 @@ class JobResponse(SQLModel):
     suggestion_justification: str | None = None
 
 
-class SavedJobResponse(SQLModel):
-    id: int
-    user_id: int
-    job_id: int
-    saved_at: datetime
-    job: JobResponse
-
-
 class JobListResponse(SQLModel):
     jobs: List[JobResponse]
     total: int
@@ -368,6 +486,10 @@ class JobListResponse(SQLModel):
 class ApplicationCreate(SQLModel):
     resume_id: int | None = None
     cover_letter: str | None = None
+    links: list[dict] | None = None
+    languages: list[dict] | None = None
+    education: list[dict] | None = None
+    experience: list[dict] | None = None
 
 
 class ApplicationResponse(SQLModel):
@@ -376,6 +498,10 @@ class ApplicationResponse(SQLModel):
     applicant_id: int
     resume_id: int | None = None
     cover_letter: str | None = None
+    links: list[dict] | None = None
+    languages: list[dict] | None = None
+    education: list[dict] | None = None
+    experience: list[dict] | None = None
     status: ApplicationStatus
     applied_at: datetime
     updated_at: datetime | None = None
@@ -389,6 +515,10 @@ class ApplicationDetailResponse(SQLModel):
     resume_id: int | None = None
     resume_name: str | None = None
     cover_letter: str | None = None
+    links: list[dict] | None = None
+    languages: list[dict] | None = None
+    education: list[dict] | None = None
+    experience: list[dict] | None = None
     status: ApplicationStatus
     applied_at: datetime
     updated_at: datetime | None = None
@@ -402,6 +532,27 @@ class ApplicationDetailResponse(SQLModel):
 
 class ApplicationStatusUpdate(SQLModel):
     status: ApplicationStatus
+
+
+# SAVED JOB CLASSES
+
+
+class SavedJobResponse(SQLModel):
+    id: int
+    job_id: int
+    saved_at: datetime
+    job: JobResponse
+
+
+class SavedJobWithUserResponse(SavedJobResponse):
+    """The legacy /api/jobs routes also expose the bookmark owner's ID."""
+
+    user_id: int
+
+
+class SavedJobListResponse(SQLModel):
+    total: int
+    saved_jobs: List[SavedJobResponse]
 
 
 # ANALYTICS CLASSES

@@ -232,6 +232,7 @@ function App(): ReactNode {
         onViewJob={(jobId: number) => navigate(`/jobs/${jobId}`)}
         onApplyJob={isRecruiter ? undefined : (jobId: number) => openApplication(jobId)}
         isRecruiter={isRecruiter}
+        onNotificationClick={handleNotificationClick}
       />
     );
   }
@@ -245,6 +246,7 @@ function App(): ReactNode {
         onNavigateDashboard={() => navigate("/dashboard")}
         onNavigateJobs={() => navigate("/jobs")}
         onViewJob={(jobId: number) => navigate(`/jobs/${jobId}`)}
+        onNotificationClick={handleNotificationClick}
       />
     );
   }
@@ -287,8 +289,9 @@ function App(): ReactNode {
       pageContent = (
         <LoggedInScreen
           token={token}
-          onLogout={handleLogout}
           onViewAnalytics={() => navigate("/analytics")}
+          onViewJob={(jobId) => navigate(`/jobs/${jobId}`)}
+          onBrowseJobs={() => navigate("/jobs")}
         />
       );
     }
@@ -304,6 +307,7 @@ function App(): ReactNode {
           onInterviewPrep={isRecruiter ? undefined : () => navigate("/interview")}
           onDashboard={currentPath !== "/dashboard" ? () => navigate("/dashboard") : undefined}
           isRecruiter={isRecruiter}
+          onNotificationClick={handleNotificationClick}
         />
         <main className="mx-auto max-w-5xl px-4 py-8">{pageContent}</main>
       </div>

@@ -58,7 +58,65 @@ export interface TokenResponse {
   is_recruiter?: boolean;
 }
 
-export interface Profile {
+export const PROFILE_LINK_TYPES = ["github", "linkedin", "personal_website"] as const;
+export const PROFILE_FLUENCY_LEVELS = ["Basic", "Intermediate", "Fluent", "Native"] as const;
+
+export type ProfileLinkType = (typeof PROFILE_LINK_TYPES)[number];
+export type ProfileFluencyLevel = (typeof PROFILE_FLUENCY_LEVELS)[number];
+
+export const PROFILE_LINK_LABELS: Record<ProfileLinkType, string> = {
+  github: "GitHub",
+  linkedin: "LinkedIn",
+  personal_website: "Personal Website",
+};
+
+export interface ProfileLinkInput {
+  link_type: ProfileLinkType;
+  url: string;
+}
+
+export interface ProfileLanguageInput {
+  language: string;
+  fluency_level: ProfileFluencyLevel;
+}
+
+export interface ProfileEducationInput {
+  institution: string;
+  degree: string;
+  field_of_study?: string | null;
+  start_date?: ISODateString | null;
+  end_date?: ISODateString | null;
+  description?: string | null;
+}
+
+export interface ProfileExperienceInput {
+  company_name: string;
+  job_title: string;
+  start_date?: ISODateString | null;
+  end_date?: ISODateString | null;
+  description?: string | null;
+}
+
+export type ProfileLink = ProfileLinkInput & { id: number };
+export type ProfileLanguage = ProfileLanguageInput & { id: number };
+export type ProfileEducation = ProfileEducationInput & { id: number };
+export type ProfileExperience = ProfileExperienceInput & { id: number };
+
+export interface ProfileDetails {
+  links: ProfileLink[];
+  languages: ProfileLanguage[];
+  education: ProfileEducation[];
+  experience: ProfileExperience[];
+}
+
+export interface ApplicationProfileSnapshot {
+  links?: ProfileLinkInput[] | null;
+  languages?: ProfileLanguageInput[] | null;
+  education?: ProfileEducationInput[] | null;
+  experience?: ProfileExperienceInput[] | null;
+}
+
+export interface Profile extends ProfileDetails {
   id: number;
   user_id: number;
   first_name: string;
@@ -136,7 +194,7 @@ export type JobUpdate = Partial<JobCreate> & {
   is_active?: boolean;
 };
 
-export interface Application {
+export interface Application extends ApplicationProfileSnapshot {
   id: number;
   job_id: number;
   applicant_id: number;
@@ -164,10 +222,12 @@ export interface ApplicationDetail extends Application {
   job_schedule: JobSchedule;
 }
 
-export interface ApplicationInput {
+export interface ApplicationInput extends ApplicationProfileSnapshot {
   resume_id?: number | null;
   cover_letter?: string | null;
 }
+
+export type ApplicationSubmission = ApplicationInput & { job_id: number; resume_id: number };
 
 export interface Notification {
   id: number;

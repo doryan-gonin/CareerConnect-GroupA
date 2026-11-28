@@ -6,11 +6,12 @@ export interface NotificationQuery {
   unreadOnly?: boolean;
   limit?: number;
   offset?: number;
+  signal?: AbortSignal;
 }
 
 export function getNotifications(
   token: string,
-  { unreadOnly = false, limit = 50, offset = 0 }: NotificationQuery = {},
+  { unreadOnly = false, limit = 50, offset = 0, signal }: NotificationQuery = {},
 ): Promise<NotificationList> {
   const params = new URLSearchParams({
     unread_only: String(unreadOnly),
@@ -19,6 +20,7 @@ export function getNotifications(
   });
   return apiRequest(`/api/notifications?${params.toString()}`, {
     token,
+    signal,
     fallbackError: "Failed to load notifications.",
     schema: notificationListSchema,
   });

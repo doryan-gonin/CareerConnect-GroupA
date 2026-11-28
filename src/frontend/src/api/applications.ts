@@ -1,6 +1,21 @@
 import { apiRequest } from "./client";
-import { applicationDetailSchema, emptyResponseSchema } from "./schemas";
-import type { ApplicationDetail, ApplicationStatus, Application } from "./types";
+import { applicationDetailSchema, applicationSchema, emptyResponseSchema } from "./schemas";
+import type {
+  ApplicationDetail,
+  ApplicationStatus,
+  Application,
+  ApplicationSubmission,
+} from "./types";
+
+export function submitApplication(token: string, { job_id, ...body }: ApplicationSubmission) {
+  return apiRequest(`/api/jobs/${job_id}/apply`, {
+    token,
+    method: "POST",
+    body,
+    fallbackError: "Failed to submit application.",
+    schema: applicationSchema,
+  });
+}
 
 export function getMyApplications(
   token: string,

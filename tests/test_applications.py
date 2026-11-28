@@ -1,6 +1,6 @@
 """Coverage for the candidate and recruiter application endpoints."""
 
-from backend.models import Application, ApplicationStatus
+from backend.models import Application, ApplicationStatus, Job
 
 
 def _headers(client, user):
@@ -28,6 +28,67 @@ def test_applicant_can_list_and_view_application(client, candidate_application):
     assert detail.json()["resume_name"] == "applicant_resume.pdf"
 
 
+def test_apply_snapshots_profile_without_changing_it(client, candidate_application, db_session):
+    applicant_headers = _headers(client, candidate_application["applicant"])
+    recruiter_headers = _headers(client, candidate_application["recruiter"])
+    job = Job(
+        recruiter_id=candidate_application["recruiter"]["id"],
+        title="Second role",
+        company_name="Company",
+        description="Build APIs",
+        location="Montreal",
+        category="Engineering",
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    profile_sections = {
+        "links": {"link_type": "github", "url": "https://github.com/candidate"},
+        "languages": {"language": "French", "fluency_level": "Native"},
+        "education": {
+            "institution": "McGill",
+            "degree": "B.Eng",
+            "start_date": "2020-09-01",
+        },
+        "experience": {"company_name": "Acme", "job_title": "Developer"},
+    }
+    expected = {}
+    for section, item in profile_sections.items():
+        added = client.post(f"/api/profiles/me/{section}", json=item, headers=applicant_headers)
+        assert added.status_code == 201
+        response_item = added.json()
+        response_item.pop("id")
+        expected[section] = [response_item]
+    # An empty array opts out, while an explicit array overrides the stored profile.
+    expected["links"] = []
+    expected["languages"] = [{"language": "English", "fluency_level": "Fluent"}]
+
+    applied = client.post(
+        f"/api/jobs/{job.id}/apply",
+        json={"links": expected["links"], "languages": expected["languages"]},
+        headers=applicant_headers,
+    )
+    assert applied.status_code == 201
+    application_id = applied.json()["id"]
+    assert all(applied.json()[section] == value for section, value in expected.items())
+
+    profile = client.get("/api/profiles/me", headers=applicant_headers).json()
+    assert profile["languages"][0]["language"] == "French"
+    assert profile["links"][0]["url"] == profile_sections["links"]["url"]
+    removed = client.delete(
+        f"/api/profiles/me/education/{profile['education'][0]['id']}", headers=applicant_headers
+    )
+    assert removed.status_code == 204
+
+    applicant_list = client.get("/api/applications/me", headers=applicant_headers)
+    applicant_item = next(item for item in applicant_list.json() if item["id"] == application_id)
+    recruiter_detail = client.get(f"/api/applications/{application_id}", headers=recruiter_headers)
+    recruiter_list = client.get(f"/api/jobs/{job.id}/applications", headers=recruiter_headers)
+    assert recruiter_detail.status_code == recruiter_list.status_code == 200
+    for response_item in (applicant_item, recruiter_detail.json(), recruiter_list.json()[0]):
+        assert all(response_item[section] == value for section, value in expected.items())
+
+
 def test_application_status_filter_and_withdrawal(client, candidate_application):
     applicant = candidate_application["applicant"]
     application_id = candidate_application["application_id"]
@@ -53,9 +114,7 @@ def test_application_permissions_for_recruiter_and_other_applicant(
     other_headers = _headers(client, test_user)
     application_id = candidate_application["application_id"]
 
-    recruiter_detail = client.get(
-        f"/api/applications/{application_id}", headers=recruiter_headers
-    )
+    recruiter_detail = client.get(f"/api/applications/{application_id}", headers=recruiter_headers)
     assert recruiter_detail.status_code == 200
 
     forbidden_withdrawal = client.delete(
@@ -67,9 +126,7 @@ def test_application_permissions_for_recruiter_and_other_applicant(
     )
     assert forbidden_other_withdrawal.status_code == 403
 
-    forbidden_detail = client.get(
-        f"/api/applications/{application_id}", headers=other_headers
-    )
+    forbidden_detail = client.get(f"/api/applications/{application_id}", headers=other_headers)
     assert forbidden_detail.status_code == 403
 
 

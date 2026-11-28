@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react";
-import { getJobById, applyToJob } from "../api/jobs";
-import { getMyApplications } from "../api/applications";
+import { getJobById } from "../api/jobs";
+import { getMyApplications, submitApplication } from "../api/applications";
 import ApplicationForm from "./ApplicationForm";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
 import MarkdownView from "./MarkdownView";
 import NotificationBell from "./NotificationBell";
-import type { ApplicationStatus, Job, Notification } from "../api/types";
+import type { ApplicationStatus, ApplicationSubmission, Job, Notification } from "../api/types";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -135,15 +135,9 @@ function JobDetailPage({
     };
   }, [token, jobId, isRecruiter]);
 
-  async function handleSubmitApplication({
-    job_id,
-    resume_id,
-  }: {
-    job_id: number;
-    resume_id?: number | null;
-  }) {
-    await applyToJob(token, job_id, { resumeId: resume_id });
-    setApplicationState({ id: job_id, status: "Applied" });
+  async function handleSubmitApplication(input: ApplicationSubmission) {
+    const application = await submitApplication(token, input);
+    setApplicationState({ id: input.job_id, status: application.status });
   }
 
   const salaryDisplay = job ? formatSalary(job.salary_min, job.salary_max) : null;

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 
 PYTHON_SOURCES := src/backend tests utility
 
-.PHONY: dev backend-dev backend frontend-dev frontend test tests lint format format-check seed seed-reset
+.PHONY: dev backend-dev backend frontend-dev frontend test tests lint format format-check e2e seed seed-reset
 
 # Run both backend and frontend concurrently
 dev:
@@ -37,6 +37,11 @@ format:
 # Verify backend Python sources are already formatted
 format-check:
 	uv run ruff format --check $(PYTHON_SOURCES)
+
+# Run Playwright with an isolated backend (8765) and frontend (4173) by default.
+# First time only: npm --prefix src/frontend run e2e:install
+e2e:
+	npm --prefix src/frontend run e2e
 
 # Seed database
 seed:

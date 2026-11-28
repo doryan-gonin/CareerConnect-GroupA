@@ -22,6 +22,7 @@ def _as_utc(value: datetime) -> datetime:
         return value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc)
 
+
 def create_notification(
     session: Session,
     user_id: int,
@@ -31,7 +32,7 @@ def create_notification(
     reference_id: int | None = None,
     reference_type: str | None = None,
     dedupe_key: str | None = None,
- ) -> Notification:
+) -> Notification:
     """Create a notification, reusing an existing keyed event when present.
 
     Trigger handlers may be retried after a network timeout.  A stable key
@@ -66,7 +67,7 @@ def notify_status_change(
     job: Job,
     old_status: ApplicationStatus,
     new_status: ApplicationStatus,
- ) -> Notification | None:
+) -> Notification | None:
     """
     Generate a notification when an application status updates.
     Sends an INTERVIEW_INVITATION if invited to interview,
@@ -96,7 +97,7 @@ def notify_status_change(
             f"Congratulations! You have been invited for an interview for the {job_title} "
             f"position at {company_name}."
         )
-        
+
     else:
         notification_type = NotificationType.STATUS_UPDATE
         title = f"Application Update: {job_title}"
@@ -201,6 +202,7 @@ def generate_deadline_reminders(
 
     return reminders
 
+
 # Only used for recruiter accounts (flag set in "users" DB)
 def notify_new_application_received(
     session: Session,
@@ -242,5 +244,3 @@ def notify_new_application_received(
             else None
         ),
     )
-
-

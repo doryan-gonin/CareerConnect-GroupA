@@ -1,15 +1,21 @@
+import { Tabs } from "@base-ui/react/tabs";
 import ApplicationsSection from "./ApplicationsSection";
 import ProfileSection from "./ProfileSection";
 import ResumeSection from "./ResumeSection";
+import SavedJobsSection from "./SavedJobsSection";
 import { Button } from "./ui/button";
 
 type LoggedInScreenProps = {
   token: string;
   onViewAnalytics: () => void;
-  onLogout?: () => void | Promise<void>;
+  onViewJob: (jobId: number) => void;
+  onBrowseJobs: () => void;
 };
 
-function LoggedInScreen({ token, onViewAnalytics }: LoggedInScreenProps) {
+const tabClassName =
+  "rounded-t-md border-b-2 border-transparent px-4 py-2 text-sm font-medium text-muted-foreground data-active:border-primary data-active:text-foreground focus-visible:outline-ring";
+
+function LoggedInScreen({ token, onViewAnalytics, onViewJob, onBrowseJobs }: LoggedInScreenProps) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -27,7 +33,22 @@ function LoggedInScreen({ token, onViewAnalytics }: LoggedInScreenProps) {
         <ProfileSection token={token} />
         <ResumeSection token={token} />
       </div>
-      <ApplicationsSection token={token} />
+      <Tabs.Root defaultValue="applications" className="flex flex-col gap-3">
+        <Tabs.List aria-label="Dashboard sections" className="flex gap-1 border-b">
+          <Tabs.Tab value="applications" className={tabClassName}>
+            My Applications
+          </Tabs.Tab>
+          <Tabs.Tab value="saved" className={tabClassName}>
+            Saved Jobs
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="applications">
+          <ApplicationsSection token={token} />
+        </Tabs.Panel>
+        <Tabs.Panel value="saved">
+          <SavedJobsSection token={token} onBrowseJobs={onBrowseJobs} onViewJob={onViewJob} />
+        </Tabs.Panel>
+      </Tabs.Root>
     </div>
   );
 }

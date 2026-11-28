@@ -41,7 +41,8 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8000",
+        // Keep relative API requests on the same backend as the client during E2E runs.
+        target: process.env.VITE_API_BASE_URL || "http://127.0.0.1:8000",
         changeOrigin: true,
       },
     },
