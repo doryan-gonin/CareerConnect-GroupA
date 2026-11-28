@@ -7,7 +7,7 @@ os.environ["TESTING"] = "1"
 os.environ.setdefault("JWT_SECRET_KEY", "careerconnect-test-secret-key-32-bytes")
 os.environ["AI_MOCK_MODE"] = "false"
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import bcrypt
 import pytest
@@ -28,7 +28,7 @@ from backend.models import (
     User,
 )
 
-TEST_NOW = datetime(2026, 6, 15, 12, 0, 0)  # Fixed datetime for testing purposes
+TEST_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc)  # Fixed UTC time for tests
 
 # Creates an in-memory DB with static pool to ensure the same connection
 sqlite_url = "sqlite://"

@@ -29,20 +29,27 @@ const read: Notification = { ...unread, id: 2, title: "Older update", is_read: t
 describe("NotificationBell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(notificationsApi.getNotifications).mockResolvedValue({
-      notifications: [unread, read],
-      unread_count: 1,
-      total_count: 2,
+    // A menu refresh should see the latest state after a successful mutation.
+    let notifications = [unread, read];
+    vi.mocked(notificationsApi.getNotifications).mockImplementation(async () => ({
+      notifications,
+      unread_count: notifications.filter((notification) => !notification.is_read).length,
+      total_count: notifications.length,
+    }));
+    vi.mocked(notificationsApi.markNotificationAsRead).mockImplementation(async (_, id) => {
+      const updated = { ...unread, id, is_read: true };
+      notifications = notifications.map((notification) =>
+        notification.id === id ? updated : notification,
+      );
+      return updated;
     });
-    vi.mocked(notificationsApi.markNotificationAsRead).mockResolvedValue({
-      ...unread,
-      is_read: true,
+    vi.mocked(notificationsApi.markAllNotificationsAsRead).mockImplementation(async () => {
+      notifications = notifications.map((notification) => ({ ...notification, is_read: true }));
+      return { message: "Marked 1 notification(s) as read." };
     });
-    vi.mocked(notificationsApi.markAllNotificationsAsRead).mockResolvedValue({
-      message: "Marked 1 notification(s) as read.",
-    });
-    vi.mocked(notificationsApi.deleteNotification).mockResolvedValue({
-      message: "Notification deleted.",
+    vi.mocked(notificationsApi.deleteNotification).mockImplementation(async (_, id) => {
+      notifications = notifications.filter((notification) => notification.id !== id);
+      return { message: "Notification deleted." };
     });
   });
 

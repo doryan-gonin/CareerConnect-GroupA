@@ -1,17 +1,20 @@
 # CareerConnect frontend
 
-This React application uses [Vite+](https://viteplus.dev/) 1.6.0 as its
-unified JavaScript toolchain. Vite+ provides the Vite development server and
-build, Oxlint linting, Oxfmt formatting, and Vitest-compatible unit testing
-through one pinned CLI. Node 24 is pinned in `.node-version` and npm 11.20.0
-is recorded in `package.json`.
+This React application uses [Vite+](https://viteplus.dev/) 1.8.0 for the Vite
+server and build, Oxlint linting, Oxfmt formatting, and Vitest unit testing.
+Use Node 26.13.1 (pinned in `.node-version`) and npm 12.2.3 (recorded in
+`package.json`).
+
+Vite+ 1.8.0 bundles Vite core `8.3.8001` and Vitest `5.1.1`. When upgrading
+Vite+, update the npm `vite` alias and `vitest` override to match. Pin
+`@vitest/coverage-v8` to the same version as Vitest; it requires an exact match.
 
 ## Install and develop
 
 From this directory, install the lockfile exactly with:
 
 ```sh
-vp install --frozen-lockfile
+npm ci
 ```
 
 Use these Vite+ commands during development:
@@ -29,17 +32,15 @@ vp test --run --coverage
 vp check               # format, lint, and type checks
 ```
 
-The equivalent npm scripts are available for editors and existing automation
-(`npm run build`, `npm run lint`, `npm test`, and so on); they delegate to the
-same `vp` commands. `vp test --run` allows an empty test set while the base
-application has no unit-test files, and runs all `*.test.*` and `*.spec.*`
-files when they are present.
+The equivalent npm scripts (`npm run build`, `npm run lint`, `npm test`, and
+so on) use the project-local `vp` binary. Vitest discovers `*.test.*` and
+`*.spec.*` files outside `e2e/`.
 
 ## TypeScript migration
 
 Source files under `src/` are TypeScript or TSX and JavaScript loading is
-disabled in `tsconfig.json`. Run `npm run typecheck` (or `vp check`) for the
-strict compiler pass. API models, clients, page components, shared components,
+disabled in `tsconfig.json`. Run `npm run typecheck` for the strict TypeScript
+7 compiler pass. API models, clients, page components, shared components,
 utilities, and tests use explicit TypeScript types with `noImplicitAny` and
 `strictNullChecks` enabled.
 

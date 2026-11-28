@@ -48,6 +48,8 @@ Recruiters can post openings, review applicants, and update candidate status. Th
 
 ## Setup instructions
 
+Use Node.js 26.13.1 LTS and npm 12.2.3 for the frontend, and Python 3.15.2 with uv for the backend. The repository pins the runtime versions in `src/frontend/.node-version` and `.python-version`.
+
 See the CareerConnect [Wiki Page](../../../wiki) (Work In Progress)
 
 ### Saved job deadline reminders
