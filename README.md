@@ -1,6 +1,8 @@
 # CareerConnect - Group A (Fall 2027)
 ### SOEN341: Software Process | Concordia University
 
+**Live app:** [Main](https://careerconnect.joojoo-lab.xyz) · [Beta](https://careerconnect-beta.joojoo-lab.xyz)
+
 ![Python](https://img.shields.io/badge/Python-yellow?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-%23009688?logo=fastapi&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-%23003B57?logo=sqlite&logoColor=white)
@@ -47,6 +49,8 @@ Job seekers can build a profile, upload resumes, search and filter postings, app
 Recruiters can post openings, review applicants, and update candidate status. The platform also integrates a Generative AI feature that gives job seekers automated resume feedback and job-matching suggestions.
 
 ## Setup instructions
+
+Use Node.js 26.13.1 LTS and npm 12.2.3 for the frontend, and Python 3.15.2 with uv for the backend. The repository pins the runtime versions in `src/frontend/.node-version` and `.python-version`.
 
 See the CareerConnect [Wiki Page](../../../wiki) (Work In Progress)
 
