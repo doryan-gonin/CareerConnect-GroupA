@@ -11,12 +11,25 @@ from starlette.responses import JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Receive, Scope, Send
 
+# Do this before importing backend.database: an empty URL otherwise triggers
+# URL parsing, and an absent URL would select the local-development default.
+if not getenv("DATABASE_URL"):
+    raise RuntimeError("The release image requires an explicit DATABASE_URL")
+
 from backend.config import AI_API_BASE_URL, AI_API_KEY, AI_MOCK_MODE, AI_MODEL
 from backend.database import engine
 from backend.main import app as backend
 
-if getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1" and engine.dialect.name != "postgresql":
-    raise RuntimeError("Shipyard's PostgreSQL overlay requires a PostgreSQL DATABASE_URL")
+if getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1" and (
+    engine.url.drivername != "postgresql+psycopg"
+    or engine.url.username != "careerconnect"
+    or engine.url.host != "db"
+    or engine.url.port != 5432
+    or engine.url.database != "careerconnect"
+    or not engine.url.password
+    or engine.url.query != {"sslmode": "disable"}
+):
+    raise RuntimeError("Shipyard requires its private PostgreSQL DATABASE_URL")
 
 if not AI_MOCK_MODE:
     provider_settings = {

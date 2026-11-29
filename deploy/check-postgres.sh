@@ -4,16 +4,15 @@ set -euo pipefail
 umask 077
 export CAREERCONNECT_IMAGE=${1:?Usage: check-postgres.sh IMAGE (must already exist locally)}
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
+expected_app_id=$(docker image inspect --format '{{.Id}}' "$CAREERCONNECT_IMAGE")
 sandbox=$(mktemp -d)
 project=cc-postgres-smoke-$(openssl rand -hex 6)
 export CAREERCONNECT_NETWORK=$project-edge NETWORK_ALIAS=$project CAREERCONNECT_PORT=0
 export CAREERCONNECT_ENV_FILE=$sandbox/app.env CAREERCONNECT_POSTGRES_ENV_FILE=$sandbox/db.env
 export CAREERCONNECT_POSTGRES_INIT_FILE=$dir/postgres-init.sh
 
-base_compose() {
-  docker compose --project-name "$project" --file "$dir/compose.yaml" "$@"
-}
-compose() { base_compose --file "$dir/compose.postgres.yaml" "$@"; }
+compose() { docker compose --project-name "$project" --file "$dir/compose.yaml" "$@"; }
+legacy_fixture() { docker compose --project-name "$project" --file "$sandbox/legacy.yaml" "$@"; }
 cleanup() {
   compose down --volumes >/dev/null 2>&1 || true
   docker network rm "$CAREERCONNECT_NETWORK" >/dev/null 2>&1 || true
@@ -32,26 +31,73 @@ app_password=$(openssl rand -hex 32)
   printf 'AI_MOCK_MODE=true\nAI_API_BASE_URL=\nAI_API_KEY=\n'
 } >"$CAREERCONNECT_ENV_FILE"
 unset app_password
+python3 - "$CAREERCONNECT_ENV_FILE" "$CAREERCONNECT_POSTGRES_ENV_FILE" <<'PY'
+import os
+import stat
+import sys
+
+for path in sys.argv[1:]:
+    info = os.stat(path)
+    assert stat.S_IMODE(info.st_mode) == 0o600 and info.st_uid == os.getuid()
+PY
 
 # Reject an accidentally exposed database without rendering secrets.
-compose config --no-env-resolution --format json | jq -e '
+model=$(compose config --no-env-resolution --format json)
+jq -e '
   .networks.database.internal == true and
   (.services.db.ports // [] | length == 0) and
   (.services.db.networks | keys == ["database"]) and
   (.services.app.networks | keys == ["database", "edge"]) and
   (.services.db.volumes | any(.source == "postgres" and .target == "/var/lib/postgresql"))
-' >/dev/null
+' <<< "$model" >/dev/null
+expected_db=$(jq -er '.services.db.image | select(test("^postgres:18[.][0-9]+@sha256:[0-9a-f]{64}$"))' <<< "$model")
+unset model
 
 docker network create "$CAREERCONNECT_NETWORK" >/dev/null
-# A configured URL cannot change which DB the base-only app uses.
-base_compose up -d --no-build --pull never --wait --wait-timeout 90
-base_compose exec -T app python -c 'from backend.database import engine; assert engine.dialect.name == "sqlite"'
-old_app=$(base_compose ps -q app)
+# A disposable SQLite fixture stands in for a pre-cutover app in this project.
+cat >"$sandbox/legacy.yaml" <<'YAML'
+services:
+  app:
+    image: ${CAREERCONNECT_IMAGE:?}
+    environment:
+      JWT_SECRET_KEY: ci-only-legacy-smoke-key-not-for-production
+      DATABASE_URL: sqlite:////data/careerconnect.db
+    volumes:
+      - data:/data
+    networks:
+      - edge
+volumes:
+  data:
+networks:
+  edge:
+    external: true
+    name: ${CAREERCONNECT_NETWORK:?}
+YAML
+legacy_fixture up -d --no-build --pull never --wait --wait-timeout 90
+old_app=$(legacy_fixture ps -q app)
 compose pull db
-# Stage only PostgreSQL while the base-only app keeps serving SQLite.
 compose up -d --no-build --pull never --no-deps --wait --wait-timeout 90 db
-[[ -n "$old_app" && $(compose ps -q app) == "$old_app" ]]
-compose up -d --no-build --pull never --wait --wait-timeout 90
+db=$(compose ps -q db)
+[[ $(docker inspect --format '{{.Image}}' "$db") == "$(docker image inspect --format '{{.Id}}' "$expected_db")" ]]
+[[ -z $(docker port "$db") ]]
+docker inspect --format '{{json .Mounts}}' "$db" | jq -e --arg volume "${project}_postgres" '
+  any(.Type == "volume" and .Name == $volume and .Destination == "/var/lib/postgresql") and
+  any(.Type == "bind" and .RW == false and .Destination == "/docker-entrypoint-initdb.d/10-careerconnect.sh")
+' >/dev/null
+compose restart db
+compose up -d --no-build --pull never --no-deps --wait --wait-timeout 90 db
+[[ -n "$old_app" && $(compose ps -q app) == "$old_app" && $(compose ps -q db) == "$db" ]]
+legacy_fixture exec -T app python -c 'from backend.database import engine; assert engine.dialect.name == "sqlite"'
+
+# Even an explicit SQLite URL is rejected in the Shipyard service.
+if compose run --rm --no-deps -T -e DATABASE_URL=sqlite:////data/careerconnect.db \
+  app python -c 'import deploy.app' >"$sandbox/sqlite-rejected.log" 2>&1; then exit 1; fi
+grep -qF 'Shipyard requires its private PostgreSQL DATABASE_URL' "$sandbox/sqlite-rejected.log"
+if compose run --rm --no-deps -T app env -u DATABASE_URL \
+  python -c 'import deploy.app' >"$sandbox/missing-url.log" 2>&1; then exit 1; fi
+grep -qF 'The release image requires an explicit DATABASE_URL' "$sandbox/missing-url.log"
+compose up -d --no-build --pull never --wait --wait-timeout 90 app
+[[ $(docker inspect --format '{{.Image}}' "$(compose ps -q app)") == "$expected_app_id" ]]
 
 # Query the real app engine, then write through the public HTTP API.
 compose exec -T app python - <<'PY'
@@ -101,4 +147,4 @@ request = Request("http://127.0.0.1:8080/api/auth/login", data=payload,
 with urlopen(request, timeout=15) as response:
     assert json.load(response)["access_token"]
 PY
-printf 'PostgreSQL 18 smoke passed (isolation, least privilege, UTC, app API, persistence).\n'
+printf 'PostgreSQL 18 smoke passed (image identity, private mounts, staged restart, no SQLite fallback, app API, persistence).\n'

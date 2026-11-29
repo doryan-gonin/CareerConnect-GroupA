@@ -12,35 +12,56 @@ esac
 
 repo=doryan-gonin/CareerConnect-GroupA
 state=${STATE_DIRECTORY:-/var/lib/careerconnect-$app}
-config=${CAREERCONNECT_CONFIG_DIRECTORY:-/etc/careerconnect}
+config=${CAREERCONNECT_CONFIG_DIRECTORY:-/etc/careerconnect/postgres}/$app
+release_kind='Shipyard PostgreSQL image '
 project=careerconnect-$app
 remote=https://github.com/$repo.git
 api=https://api.github.com/repos/$repo
 registry=ghcr.io/doryan-gonin/careerconnect-groupa
 export CAREERCONNECT_NETWORK=$project-edge NETWORK_ALIAS=$project CAREERCONNECT_PORT=$port
-export CAREERCONNECT_ENV_FILE=$config/$app.env
+export CAREERCONNECT_ENV_FILE=$config/app.env
+export CAREERCONNECT_POSTGRES_ENV_FILE=$config/db.env
+export CAREERCONNECT_POSTGRES_INIT_FILE=$config/postgres-init.sh
 
 exec 9>"$state/reconcile.lock"
 flock -n 9 || exit 0
 
 log() { printf '[%s] %s\n' "$project" "$*"; }
-compose_files=(--file "$config/compose.yaml")
-postgres=false
-compose() { docker compose --project-name "$project" "${compose_files[@]}" "$@"; }
-configure_database() {
-  [[ -e "$config/$app.postgres.enabled" ]] || return 0
-  # Refuse a missing or ambiguous URL before starting even an older image,
-  # whose image defaults could otherwise silently open the old SQLite file.
-  if [[ $(grep -cE '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL([[:space:]]*[:=]|[[:space:]]*$)' \
-    "$CAREERCONNECT_ENV_FILE" 2>/dev/null || true) != 1 ]] ||
-    ! grep -Eq '^DATABASE_URL=postgresql\+psycopg://careerconnect:[0-9a-f]{64}@db:5432/careerconnect\?sslmode=disable$' "$CAREERCONNECT_ENV_FILE" 2>/dev/null; then
-    log 'PostgreSQL is enabled but the app env file has no valid Shipyard DATABASE_URL'
+compose() { docker compose --project-name "$project" --file "$config/compose.yaml" "$@"; }
+postgres_running() {
+  compose exec -T app python -c 'from backend.database import engine; assert engine.dialect.name == "postgresql"'
+}
+private_env() {
+  [[ -f "$1" && ! -L "$1" ]] &&
+    [[ $(stat -c '%u:%a' -- "$1" 2>/dev/null || stat -f '%u:%Lp' "$1") == "$EUID:600" ]]
+}
+validate_config() {
+  if [[ ! -f "$config/compose.yaml" || ! -x "$CAREERCONNECT_POSTGRES_INIT_FILE" ]] ||
+    ! private_env "$CAREERCONNECT_ENV_FILE" || ! private_env "$CAREERCONNECT_POSTGRES_ENV_FILE"; then
+    log 'Missing PostgreSQL release files or env files not owned by the service user with mode 0600'
     return 1
   fi
-  postgres=true
-  compose_files+=(--file "$config/compose.postgres.yaml")
-  export CAREERCONNECT_POSTGRES_ENV_FILE=$config/$app.postgres.env
-  export CAREERCONNECT_POSTGRES_INIT_FILE=$config/postgres-init.sh
+  # Reject missing, non-Shipyard or ambiguous URLs without printing the input.
+  if [[ $(grep -cE '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL([[:space:]]*[:=]|[[:space:]]*$)' \
+    "$CAREERCONNECT_ENV_FILE" 2>/dev/null || true) != 1 ]] ||
+    ! grep -Eq '^DATABASE_URL=postgresql\+psycopg://careerconnect:[0-9a-f]{64}@db:5432/careerconnect\?sslmode=disable$' "$CAREERCONNECT_ENV_FILE"; then
+    log 'The app env file has no valid Shipyard DATABASE_URL'
+    return 1
+  fi
+  if ! awk -F= '
+    FNR == NR && /^DATABASE_URL=/ { url = substr($0, 14); next }
+    FNR == NR { next }
+    /^POSTGRES_PASSWORD=[0-9a-f]+$/ { admin = $2; admins++; next }
+    /^CAREERCONNECT_DB_PASSWORD=[0-9a-f]+$/ { app = $2; apps++; next }
+    /^[[:space:]]*(#|$)/ { next }
+    { invalid = 1 }
+    END { exit !(!invalid && admins == 1 && apps == 1 && admin != app &&
+                 length(admin) == 64 && length(app) == 64 &&
+                 url == "postgresql+psycopg://careerconnect:" app "@db:5432/careerconnect?sslmode=disable") }
+  ' "$CAREERCONNECT_ENV_FILE" "$CAREERCONNECT_POSTGRES_ENV_FILE"; then
+    log 'The DB env file must contain distinct admin and app passwords matching the app configuration'
+    return 1
+  fi
 }
 branch_head() { git ls-remote --exit-code "$remote" "refs/heads/$branch" | cut -f1; }
 get_github() {
@@ -53,20 +74,23 @@ read_state() { if [[ -f "$state/$1" ]]; then cat -- "$state/$1"; fi; }
 
 # Local operator can hold deployments (including after a manual rollback).
 [[ -e "$state/paused" ]] && exit 0
+validate_config
 sha=$(branch_head)
 valid_sha "$sha" || { log 'Invalid branch head from GitHub'; exit 1; }
 current=$(read_state current)
 current_sha=''
 current_image=''
+current_database=''
 if [[ -n "$current" ]]; then
   current_sha=$(jq -er '.commit' <<< "$current")
   current_image=$(jq -er '.image' <<< "$current")
+  current_database=$(jq -r '.database // empty' <<< "$current")
   if ! valid_sha "$current_sha" || ! valid_image "$current_image"; then
     log 'Invalid current release state; correct it before deploying'
     exit 1
   fi
 fi
-[[ "$sha" == "$current_sha" ]] && exit 0
+if [[ "$sha" == "$current_sha" && "$current_database" == postgresql ]]; then exit 0; fi
 recent=$(read_state failed)
 if [[ "$recent" == "$sha" ]] && find "$state/failed" -mmin -20 -print | grep -q .; then
   log "Backing off after a failed deployment of $sha"
@@ -90,15 +114,14 @@ if ! jq -e '.jobs | any(.name == "Backend" and .conclusion == "success") and
   log "CI run $run did not report both required jobs successful"
   exit 1
 fi
-image=$(jq -r --arg sha "$sha" '
+image=$(jq -r --arg sha "$sha" --arg kind "$release_kind" '
     [.jobs[] | select(.name == "Release image" and .head_sha == $sha and .conclusion == "success") |
-      .steps[] | select(.conclusion == "success" and (.name | startswith("Shipyard image "))) |
-      .name | ltrimstr("Shipyard image ")] | if length == 1 then .[] else empty end' <<< "$jobs")
+      .steps[] | select(.conclusion == "success" and (.name | startswith($kind))) |
+      .name | ltrimstr($kind)] | if length == 1 then .[] else empty end' <<< "$jobs")
 if ! valid_image "$image"; then
   log "CI run $run did not publish a valid release digest"
   exit 1
 fi
-configure_database
 export CAREERCONNECT_IMAGE=$image
 log "Pulling $image for $sha from CI run $run"
 if ! docker pull "$image" || [[ $(docker image inspect --format \
@@ -113,18 +136,25 @@ if [[ $(branch_head) != "$sha" || -e "$state/paused" ]]; then
 fi
 
 # Validate the running app, its browser entrypoint, and API before recording release success.
-if compose up --detach --no-build --pull never --wait --wait-timeout 90 &&
+if compose up --detach --no-build --pull never --wait --wait-timeout 90 app &&
+  postgres_running &&
   curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$port/jobs" |
     grep 'id="root"' >/dev/null &&
   curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$port/openapi.json" |
     jq -e '.paths["/api/auth/login"] != null' >/dev/null; then
   old_previous=$(read_state previous | jq -r '.image // empty')
-  if [[ -n "$current" ]]; then printf '%s\n' "$current" >"$state/previous"; fi
+  if [[ "$current_database" == postgresql ]]; then
+    printf '%s\n' "$current" >"$state/previous"
+  else
+    # Pre-cutover releases live only in the operator's rollback snapshot.
+    rm -f "$state/previous"
+  fi
   jq -nc --arg commit "$sha" --arg image "$image" --arg run "$run" \
-    '{commit: $commit, image: $image, run: $run}' >"$state/current.new"
+    '{commit: $commit, image: $image, run: $run, database: "postgresql"}' >"$state/current.new"
   mv -f "$state/current.new" "$state/current"
   rm -f "$state/failed"
-  if valid_image "$old_previous" && [[ "$old_previous" != "$current_image" && "$old_previous" != "$image" ]]; then
+  if [[ "$current_database" == postgresql ]] && valid_image "$old_previous" &&
+    [[ "$old_previous" != "$current_image" && "$old_previous" != "$image" ]]; then
     docker image rm "$old_previous" >/dev/null || true
   fi
   log "Deployed $sha from CI run $run"
@@ -132,13 +162,20 @@ else
   log "Release $sha did not pass health checks"
   compose logs --tail=50 app >&2 || true
   printf '%s\n' "$sha" >"$state/failed"
-  if [[ -n "$current_image" ]]; then
-    CAREERCONNECT_IMAGE=$current_image compose up --detach --no-build --pull never \
-      --wait --wait-timeout 90 || log "Rollback to $current_sha also failed; inspect container logs"
-  elif [[ "$postgres" == true ]]; then
-    compose stop app || true  # Leave the independently staged database running.
+  if [[ "$current_database" == postgresql ]]; then
+    if ! (export CAREERCONNECT_IMAGE=$current_image
+      compose up --detach --no-build --pull never --wait --wait-timeout 90 app && postgres_running); then
+      log "Rollback to $current_sha also failed; inspect container logs"
+    fi
   else
-    compose down || true
+    log 'No prior PostgreSQL release; SQLite recovery requires an operator snapshot restore'
+    # Only stop the candidate if Compose actually replaced the running app.
+    container=$(compose ps --all --quiet app 2>/dev/null || true)
+    candidate_id=$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null || true)
+    if [[ -n "$container" && -n "$candidate_id" &&
+      $(docker inspect --format '{{.Image}}' "$container" 2>/dev/null) == "$candidate_id" ]]; then
+      compose stop app || true
+    fi
   fi
   exit 1
 fi
