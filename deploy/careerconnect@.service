@@ -1,12 +1,12 @@
 [Unit]
-Description=Reconcile CareerConnect %i from a verified GitHub Actions run
+Description=Reconcile CareerConnect %i PostgreSQL release from a verified GitHub Actions run
 Wants=network-online.target
 After=network-online.target docker.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/careerconnect/reconcile.sh %i
+ExecStart=/usr/local/libexec/careerconnect/postgres-%i/reconcile.sh %i
 StateDirectory=careerconnect-%i
 StateDirectoryMode=0700
 TimeoutStartSec=15min

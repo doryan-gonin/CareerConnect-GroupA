@@ -23,7 +23,6 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONPATH=/app/src \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    DATABASE_URL=sqlite:////data/careerconnect.db \
     UPLOAD_DIR=/data/uploads \
     AI_MOCK_MODE=true
 WORKDIR /app

@@ -1,13 +1,12 @@
 services:
   app:
     image: ${CAREERCONNECT_IMAGE:?set CAREERCONNECT_IMAGE to the published image reference}
-    # This Shipyard-only file holds the JWT secret, AI settings, and opt-in DB URL.
+    # This Shipyard-only file holds the JWT secret, AI settings, and DATABASE_URL.
     # Never copy it into the build context or GitHub Actions.
     env_file:
       - ${CAREERCONNECT_ENV_FILE:?set CAREERCONNECT_ENV_FILE to the runtime env file}
     environment:
-      # The PostgreSQL overlay removes this override to read the URL from env_file.
-      DATABASE_URL: sqlite:////data/careerconnect.db
+      CAREERCONNECT_REQUIRE_POSTGRES: '1'
       UPLOAD_DIR: /data/uploads
       TESTING: 'false'
       # Caddy is the only other container on this bridge. It serves the app
@@ -22,6 +21,10 @@ services:
       edge:
         aliases:
           - ${NETWORK_ALIAS:?set NETWORK_ALIAS to the app name used by Caddy}
+      database:
+    depends_on:
+      db:
+        condition: service_healthy
     user: '10001:10001'
     init: true
     read_only: true
@@ -36,11 +39,44 @@ services:
     pids_limit: 128
     restart: unless-stopped
     # The image checks /healthz, including database readiness.
+  db:
+    # Docker Official Image postgres:18.7 (multi-platform digest).
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    env_file:
+      - ${CAREERCONNECT_POSTGRES_ENV_FILE:?set CAREERCONNECT_POSTGRES_ENV_FILE to the DB env file}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_INITDB_ARGS: --auth-local=peer --auth-host=scram-sha-256
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    command: [postgres, -c, timezone=UTC]
+    volumes:
+      # PostgreSQL 18 defaults to /var/lib/postgresql/18/docker for PGDATA.
+      - postgres:/var/lib/postgresql
+      - type: bind
+        source: ${CAREERCONNECT_POSTGRES_INIT_FILE:?set CAREERCONNECT_POSTGRES_INIT_FILE to the installed init script}
+        target: /docker-entrypoint-initdb.d/10-careerconnect.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      database:
+    healthcheck:
+      # Use TCP so the entrypoint's temporary socket-only server cannot pass.
+      test: ['CMD-SHELL', 'PGPASSWORD="$${CAREERCONNECT_DB_PASSWORD}" psql -w -h 127.0.0.1 -U careerconnect -d careerconnect -Atqc "SELECT 1" >/dev/null 2>&1']
+      interval: 5s
+      timeout: 4s
+      start_period: 15s
+      retries: 12
+    restart: unless-stopped
 
 volumes:
   data:
+  postgres:
 
 networks:
+  database:
+    internal: true
   edge:
     external: true
     name: ${CAREERCONNECT_NETWORK:?set CAREERCONNECT_NETWORK to this branch's external bridge}

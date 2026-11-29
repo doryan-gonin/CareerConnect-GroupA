@@ -6,6 +6,7 @@ container=$(docker run --detach --rm --publish 127.0.0.1::8080 --read-only \
   --tmpfs /data:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700,size=16m \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m --cap-drop ALL --security-opt no-new-privileges \
   --env JWT_SECRET_KEY=ci-only-image-smoke-key-not-for-production \
+  --env DATABASE_URL=sqlite:////data/careerconnect.db \
   --env AI_MOCK_MODE=true "$image")
 trap 'docker rm -f "$container" >/dev/null' EXIT
 port=$(docker port "$container" 8080/tcp | cut -d: -f2)
