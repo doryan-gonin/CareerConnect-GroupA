@@ -4,8 +4,9 @@ set -euo pipefail
 script=$(cd -- "$(dirname -- "$0")" && pwd)/reconcile.sh
 sandbox=$(mktemp -d)
 trap 'rm -rf -- "$sandbox"' EXIT
-mkdir -p "$sandbox/bin"
+mkdir -p "$sandbox/bin" "$sandbox/config"
 export PATH=$sandbox/bin:$PATH DOCKER_LOG=$sandbox/docker.log
+export CAREERCONNECT_CONFIG_DIRECTORY=$sandbox/config
 export TEST_SHA=1234567890abcdef1234567890abcdef12345678
 export OLD_SHA=abcdef1234567890abcdef1234567890abcdef12
 registry=ghcr.io/doryan-gonin/careerconnect-groupa
@@ -24,7 +25,7 @@ case "$*" in
   *'/actions/workflows/ci.yml/runs'*)
     conclusion=success
     event=push
-    branch=main
+    branch=$TEST_BRANCH
     sha=$TEST_SHA
     case "$SCENARIO" in
       pr) event=pull_request ;;
@@ -42,7 +43,7 @@ case "$*" in
       {name:"Release image",head_sha:$sha,conclusion:"success",steps:[{name:("Shipyard image " + $image),conclusion:"success"}]}
     ]}' ;;
   *'/jobs')
-    [[ $SCENARIO != unhealthy ]] || exit 22
+    [[ $SCENARIO != *unhealthy* ]] || exit 22
     echo '<div id="root"></div>' ;;
   *'/openapi.json') echo '{"paths":{"/api/auth/login":{}}}' ;;
   *) exit 9 ;;
@@ -51,6 +52,10 @@ MOCK
 cat > "$sandbox/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
 printf '%s %s\n' "${CAREERCONNECT_IMAGE:-}" "$*" >> "$DOCKER_LOG"
+if [[ $1 == compose ]]; then
+  printf 'app_env=%s db_env=%s init=%s\n' "$CAREERCONNECT_ENV_FILE" \
+    "${CAREERCONNECT_POSTGRES_ENV_FILE:-}" "${CAREERCONNECT_POSTGRES_INIT_FILE:-}" >> "$DOCKER_LOG"
+fi
 case "$1 $2" in
   'image inspect')
     if [[ $SCENARIO == revision-mismatch ]]; then echo "$OLD_SHA"; else echo "$TEST_SHA"; fi ;;
@@ -64,10 +69,13 @@ run() {
   export SCENARIO=$1 STATE_DIRECTORY=$sandbox/$1
   mkdir "$STATE_DIRECTORY"
   : > "$DOCKER_LOG"
-  if [[ $SCENARIO == unhealthy ]]; then
+  local app=${2:-main}
+  export TEST_BRANCH=main
+  if [[ $app == beta ]]; then TEST_BRANCH=MesterM/beta; fi
+  if [[ $SCENARIO == unhealthy || $SCENARIO == postgres-unhealthy ]]; then
     jq -nc --arg commit "$OLD_SHA" --arg image "$OLD_IMAGE" '{commit:$commit,image:$image}' > "$STATE_DIRECTORY/current"
   fi
-  bash "$script" main
+  bash "$script" "$app"
 }
 
 for scenario in pr failed-ci wrong-sha; do
@@ -84,4 +92,32 @@ jq -e --arg image "$OLD_IMAGE" '.image == $image' "$STATE_DIRECTORY/current" >/d
 run healthy
 jq -e --arg image "$TEST_IMAGE" --arg commit "$TEST_SHA" \
   '.commit == $commit and .image == $image and .run == "42"' "$STATE_DIRECTORY/current" >/dev/null
-printf 'Shipyard gate tests passed (selection, digest, image label, rollback, success).\n'
+if grep -qF compose.postgres.yaml "$DOCKER_LOG"; then exit 1; fi
+
+# Only beta opted in, and an invalid URL must neither reach Docker nor be printed.
+config=$CAREERCONNECT_CONFIG_DIRECTORY
+touch "$config/beta.postgres.enabled"
+invalid_url='postgresql+psycopg://do-not-print-this@test.invalid/example'
+printf 'DATABASE_URL=%s\n' "$invalid_url" >"$config/beta.env"
+if run postgres-invalid beta >"$sandbox/reconcile-output" 2>&1; then exit 1; fi
+[[ ! -s "$DOCKER_LOG" ]]
+grep -qF 'no valid Shipyard DATABASE_URL' "$sandbox/reconcile-output"
+if grep -qF "$invalid_url" "$sandbox/reconcile-output"; then exit 1; fi
+
+valid_url_line=$(printf 'DATABASE_URL=postgresql+psycopg://careerconnect:%064d@db:5432/careerconnect?sslmode=disable' 0)
+printf '%s\n' "$valid_url_line" 'export DATABASE_URL = sqlite:///' >"$config/beta.env"
+if run postgres-duplicate beta >"$sandbox/reconcile-output" 2>&1; then exit 1; fi
+[[ ! -s "$DOCKER_LOG" ]]
+printf '%s\n' "$valid_url_line" >"$config/beta.env"
+run main-with-beta-opted-in
+if grep -qF compose.postgres.yaml "$DOCKER_LOG"; then exit 1; fi
+run postgres-healthy beta
+grep -F -- "--file $config/compose.postgres.yaml up " "$DOCKER_LOG" >/dev/null
+grep -F -- "app_env=$config/beta.env db_env=$config/beta.postgres.env init=$config/postgres-init.sh" "$DOCKER_LOG" >/dev/null
+if run postgres-unhealthy beta; then exit 1; fi
+grep -F "$OLD_IMAGE compose --project-name careerconnect-beta --file $config/compose.yaml --file $config/compose.postgres.yaml up " "$DOCKER_LOG" >/dev/null
+jq -e --arg image "$OLD_IMAGE" '.image == $image' "$STATE_DIRECTORY/current" >/dev/null
+if run postgres-first-unhealthy beta; then exit 1; fi
+grep -F 'stop app' "$DOCKER_LOG" >/dev/null
+if grep -qF ' down' "$DOCKER_LOG"; then exit 1; fi
+printf 'Shipyard gate tests passed (selection, digest, image label, opt-in, rollback, success).\n'

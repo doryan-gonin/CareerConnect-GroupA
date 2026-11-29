@@ -162,6 +162,7 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
           bash deploy/check-image.sh "$REGISTRY_IMAGE:$RELEASE_TAG"
+          bash deploy/check-postgres.sh "$REGISTRY_IMAGE:$RELEASE_TAG"
 
       - name: Publish the verified image to GHCR
         id: publish

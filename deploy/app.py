@@ -1,5 +1,6 @@
 """Serve the built SPA and the unchanged backend on one origin."""
 
+from os import getenv
 from pathlib import Path
 
 from sqlalchemy import inspect
@@ -13,6 +14,9 @@ from starlette.types import Receive, Scope, Send
 from backend.config import AI_API_BASE_URL, AI_API_KEY, AI_MOCK_MODE, AI_MODEL
 from backend.database import engine
 from backend.main import app as backend
+
+if getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1" and engine.dialect.name != "postgresql":
+    raise RuntimeError("Shipyard's PostgreSQL overlay requires a PostgreSQL DATABASE_URL")
 
 if not AI_MOCK_MODE:
     provider_settings = {
@@ -42,7 +46,7 @@ def _database_ready() -> bool:
 
 
 async def app(scope: Scope, receive: Receive, send: Send) -> None:
-    # Delegate lifespan so the original startup initializes SQLite before serving.
+    # Delegate lifespan so the original startup initializes the database before serving.
     if scope["type"] != "http":
         await backend(scope, receive, send)
         return
