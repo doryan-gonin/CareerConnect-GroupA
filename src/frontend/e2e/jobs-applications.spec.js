@@ -84,7 +84,7 @@ test("narrow job search labels inputs and returns focus after opening a preview"
   expect(await overflow()).toBe(false);
 });
 
-test("request failure is distinct from zero matches and retries the same search", async ({
+test("keyboard retry reissues the failed search and keeps focus on results", async ({
   page,
   request,
 }) => {
@@ -101,12 +101,81 @@ test("request failure is distinct from zero matches and retries the same search"
   );
   const keyword = page.getByRole("searchbox", { name: "Keyword" });
   await keyword.fill(job.title);
-  await keyword.press("Enter");
+  const [failed] = await Promise.all([
+    page.waitForResponse((response) => matchesSearch(new URL(response.url()))),
+    keyword.press("Enter"),
+  ]);
+  expect(failed.status()).toBe(503);
   const error = page.getByRole("alert").filter({ hasText: "Couldn’t load job postings" });
   await expect(error).toBeVisible();
   await expect(page.getByText("No jobs found matching your search.")).toHaveCount(0);
-  await error.getByRole("button", { name: "Try again" }).click();
-  await expect(keyword).toHaveValue(job.title);
-  await expect(page.getByRole("button", { name: job.title, exact: true })).toBeVisible();
-  await expect(error).toHaveCount(0);
+  const { promise: pending, resolve: release } = Promise.withResolvers();
+  await page.route(matchesSearch, async (route) => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    const [retryRequest] = await Promise.all([
+      page.waitForRequest((request) => request.url() === failed.url()),
+      error.getByRole("button", { name: "Try again" }).press("Enter"),
+    ]);
+    const heading = page.getByRole("heading", { name: "Job results" });
+    await expect(page.getByRole("status")).toHaveText("Updating jobs…");
+    await expect(heading).toBeFocused();
+    const response = retryRequest.response();
+    release();
+    expect((await response)?.ok()).toBe(true);
+    await expect(keyword).toHaveValue(job.title);
+    const result = page.getByRole("button", { name: job.title, exact: true });
+    await expect(result).toBeVisible();
+    await expect(error).toHaveCount(0);
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(result).toBeFocused();
+  } finally {
+    release();
+  }
+});
+
+test("mobile keyboard cannot open an old posting while a replacement search is pending", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const recruiter = await createUser(request, true);
+  const replacement = await createJob(request, recruiter);
+  const old = await createJob(request, recruiter);
+  await login(page, await createUser(request));
+  await page.goto("/jobs");
+  const oldResult = page.getByRole("button", { name: old.title, exact: true });
+  await expect(oldResult).toBeVisible();
+  const searchUrl = (url) =>
+    url.pathname === "/api/jobs" && url.searchParams.get("keyword") === replacement.title;
+  const { promise: pending, resolve: release } = Promise.withResolvers();
+  await page.route(searchUrl, async (route) => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    const keyword = page.getByRole("searchbox", { name: "Keyword" });
+    await keyword.fill(replacement.title);
+    await keyword.press("Enter");
+    await expect(page.getByRole("status")).toHaveText("Updating jobs…");
+    const reset = page.getByRole("button", { name: "Reset", exact: true });
+    await reset.focus();
+    await page.keyboard.press("Tab");
+    if (await oldResult.count()) await page.keyboard.press("Enter");
+    const stalePreview = await page.getByRole("region", { name: old.title }).isVisible();
+    if (!stalePreview) await reset.focus();
+    release();
+    const nextResult = page.getByRole("button", { name: replacement.title, exact: true });
+    await expect(nextResult).toBeVisible();
+    await expect(oldResult).toHaveCount(0);
+    expect(stalePreview).toBe(false);
+    await expect(reset).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(nextResult).toBeFocused();
+  } finally {
+    release();
+  }
 });
