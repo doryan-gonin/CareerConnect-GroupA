@@ -118,20 +118,29 @@ class TestListSavedJobs:
         assert [item["job_id"] for item in first["saved_jobs"]] == [test_jobs[0].id]
         assert [item["job_id"] for item in second["saved_jobs"]] == [test_jobs[1].id]
 
-    def test_closed_job_still_listed(self, client, db_session, test_user, test_jobs):
-        headers = auth_headers(client, test_user)
-        job_id = test_jobs[0].id
-        client.post(f"/api/saved-jobs/{job_id}", headers=headers)
+    def test_closed_job_still_listed_only_for_the_candidate_who_saved_it(
+        self, client, test_user, second_user, recruiter_user, recruiter_job, login_headers
+    ):
+        headers = login_headers(test_user)
+        other_headers = login_headers(second_user)
+        job_id = recruiter_job["id"]
+        saved_url = f"/api/saved-jobs/{job_id}"
 
-        # Posting gets closed (soft-deleted) after the user saved it
-        job = db_session.get(Job, job_id)
-        job.is_active = False
-        db_session.add(job)
-        db_session.commit()
+        assert client.post(saved_url, headers=headers).status_code == 201
+        closed = client.delete(f"/api/jobs/{job_id}", headers=login_headers(recruiter_user))
+        assert closed.status_code == 200
+        assert client.get(f"/api/jobs/{job_id}").status_code == 404
+        assert client.post(saved_url, headers=other_headers).status_code == 404
+        assert client.get("/api/saved-jobs/ids", headers=other_headers).json() == []
 
-        data = client.get("/api/saved-jobs", headers=headers).json()
-        assert data["total"] == 1
-        assert data["saved_jobs"][0]["job"]["is_active"] is False
+        response = client.get("/api/saved-jobs", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["total"] == 1
+        saved = response.json()["saved_jobs"][0]
+        assert saved["job_id"] == job_id
+        assert saved["job"]["is_active"] is False
+        assert client.delete(saved_url, headers=headers).status_code == 200
+        assert client.get("/api/saved-jobs/ids", headers=headers).json() == []
 
     def test_list_requires_auth(self, client):
         response = client.get("/api/saved-jobs")
