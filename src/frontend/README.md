@@ -34,7 +34,7 @@ vp check               # format, lint, and type checks
 
 The equivalent npm scripts (`npm run build`, `npm run lint`, `npm test`, and
 so on) use the project-local `vp` binary. Vitest discovers `*.test.*` and
-`*.spec.*` files outside `e2e/`.
+`*.spec.*` files outside `e2e/` and `e2e-live/`.
 
 ## TypeScript migration
 
