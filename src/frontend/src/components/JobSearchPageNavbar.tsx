@@ -1,275 +1,172 @@
-import { useState, useEffect, useRef, useCallback, type FormEvent } from "react";
-import { searchJobs } from "../api/jobs";
+import { useState, type FormEvent } from "react";
+import { Search, Sparkles } from "lucide-react";
+import type { JobSearchOptions } from "../api/jobs";
+import type { Notification } from "../api/types";
+import { JOB_SCHEDULES, JOB_TYPES, PRESET_CATEGORIES } from "../constants/jobs";
 import LocationAutocomplete from "./LocationAutocomplete";
 import NotificationBell from "./NotificationBell";
-import type { Job } from "../api/types";
-import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 
-const CATEGORIES = [
-  "Software Engineering",
-  "Design",
-  "Data Science & AI",
-  "DevOps & Infrastructure",
-  "Quality Assurance",
-  "Technical Support",
-  "Information Technology",
-  "Cybersecurity",
-  "Marketing",
-  "Content & Communications",
-  "Finance",
-  "Other",
-];
+const CATEGORIES = ["All categories", ...PRESET_CATEGORIES, "Other"];
+const TYPES = ["All types", ...JOB_TYPES];
+const SCHEDULES = ["All schedules", ...JOB_SCHEDULES];
+const SORTS = {
+  "Newest first": { sortBy: "posted_at", sortOrder: "desc" },
+  "Oldest first": { sortBy: "posted_at", sortOrder: "asc" },
+  "Highest salary": { sortBy: "salary_max", sortOrder: "desc" },
+  "Lowest salary": { sortBy: "salary_min", sortOrder: "asc" },
+  "Most hours": { sortBy: "max_hours_per_week", sortOrder: "desc" },
+  "Fewest hours": { sortBy: "max_hours_per_week", sortOrder: "asc" },
+  "Best AI match": { sortBy: "suggestion", sortOrder: "desc" },
+} satisfies Record<string, Pick<JobSearchOptions, "sortBy" | "sortOrder">>;
 
-const SORT_OPTIONS = [
-  { label: "Best AI match", sortBy: "suggestion", sortOrder: "desc", aiSuggested: true },
-  { label: "Newest First", sortBy: "posted_at", sortOrder: "desc" },
-  { label: "Oldest First", sortBy: "posted_at", sortOrder: "asc" },
-  { label: "Highest Salary", sortBy: "salary_max", sortOrder: "desc" },
-  { label: "Lowest Salary", sortBy: "salary_min", sortOrder: "asc" },
-  { label: "Most Hours", sortBy: "max_hours_per_week", sortOrder: "desc" },
-  { label: "Fewest Hours", sortBy: "max_hours_per_week", sortOrder: "asc" },
-];
+type Sort = keyof typeof SORTS;
 
-type SearchOverrides = {
-  keyword: string;
-  location: string;
-  category: string;
-  jobType: string;
-  jobSchedule: string;
-  sortBy: string;
-  sortOrder: string;
-  page: number;
-  aiSuggested: boolean;
-  refreshSuggestions?: boolean;
-};
-
-type PaginationInfo = {
-  page: number;
-  totalPages: number;
-  total: number;
-  limit: number;
-  onPageChange: (page: number) => void;
-};
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <span className="text-xs font-medium" aria-hidden="true">
+        {label}
+      </span>
+      <Select
+        value={value}
+        onValueChange={(next) => {
+          if (next !== null) onChange(next);
+        }}
+        modal={false}
+      >
+        <SelectTrigger
+          aria-label={label}
+          className="w-full min-w-0 border-border bg-background hover:border-purple-400 focus-visible:border-purple-700 focus-visible:ring-purple-700/35 data-[size=default]:h-11"
+        >
+          <SelectValue className="min-w-0" />
+        </SelectTrigger>
+        <SelectContent align="start" alignItemWithTrigger={false} className="min-w-56">
+          {options.map((option) => (
+            <SelectItem value={option} key={option} className="min-h-9">
+              {option}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
 type Props = {
   token: string;
   onLogout: () => void;
-  isLoggingOut?: boolean;
-  onJobsLoaded: (jobs: Job[], pagination?: PaginationInfo) => void;
+  isLoggingOut: boolean;
+  isRecruiter: boolean;
+  onSearch: (options: JobSearchOptions) => void;
+  onReset: () => void;
   onNavigateDashboard?: () => void;
   onNavigateSavedJobs?: () => void;
-  onReset?: () => void;
-  onNotificationClick?: (notification: import("../api/types").Notification) => void | Promise<void>;
+  onNotificationClick?: (notification: Notification) => void | Promise<void>;
+};
+
+const defaults = {
+  keyword: "",
+  location: "",
+  category: CATEGORIES[0],
+  jobType: TYPES[0],
+  jobSchedule: SCHEDULES[0],
+  sort: "Newest first" as Sort,
+  aiSuggested: false,
 };
 
 function JobSearchPageNavbar({
   token,
   onLogout,
-  isLoggingOut = false,
-  onJobsLoaded,
+  isLoggingOut,
+  isRecruiter,
+  onSearch,
+  onReset,
   onNavigateDashboard,
   onNavigateSavedJobs,
-  onReset,
-  onNotificationClick = undefined,
+  onNotificationClick,
 }: Props) {
-  const [keyword, setKeyWord] = useState("");
-  const [error, setError] = useState("");
-  const [isCategoryOpen, setIsCategoryOpen] = useState(false);
-  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
-  const [isJobTypeOpen, setIsJobTypeOpen] = useState(false);
-  const [isOrderOpen, setIsOrderOpen] = useState(false);
-  const [category, setCategory] = useState("");
-  const [jobSchedule, setJobSchedule] = useState("Schedule");
-  const [jobType, setJobType] = useState("Job Type");
-  const [orderDisplay, setOrderDisplay] = useState("Order");
-  const [sortBy, setSortBy] = useState("");
-  const [sortOrder, setSortOrder] = useState("");
-  const [location, setLocation] = useState("");
-  const [aiSuggested, setAiSuggested] = useState(false);
+  const [filters, setFilters] = useState(defaults);
+  const sortOptions = Object.keys(SORTS).filter((sort) => !isRecruiter || sort !== "Best AI match");
 
-  const categoryRef = useRef<HTMLDivElement | null>(null);
-  const jobTypeRef = useRef<HTMLDivElement | null>(null);
-  const scheduleRef = useRef<HTMLDivElement | null>(null);
-  const orderRef = useRef<HTMLDivElement | null>(null);
-  const searchedTokenRef = useRef<string | null>(null);
-  const triggerSearchRef = useRef<(overrides?: Partial<SearchOverrides>) => Promise<void>>(
-    async () => undefined,
-  );
-
-  useEffect(() => {
-    function handleClickOutside(event: PointerEvent) {
-      const target = event.target;
-      if (target instanceof Node && categoryRef.current && !categoryRef.current.contains(target)) {
-        setIsCategoryOpen(false);
-      }
-      if (target instanceof Node && jobTypeRef.current && !jobTypeRef.current.contains(target)) {
-        setIsJobTypeOpen(false);
-      }
-      if (target instanceof Node && scheduleRef.current && !scheduleRef.current.contains(target)) {
-        setIsScheduleOpen(false);
-      }
-      if (target instanceof Node && orderRef.current && !orderRef.current.contains(target)) {
-        setIsOrderOpen(false);
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setIsCategoryOpen(false);
-        setIsJobTypeOpen(false);
-        setIsScheduleOpen(false);
-        setIsOrderOpen(false);
-      }
-    }
-
-    document.addEventListener("pointerdown", handleClickOutside);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handleClickOutside);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, []);
-
-  const triggerSearch = useCallback(
-    async (overrides: Partial<SearchOverrides> = {}) => {
-      setError("");
-      const effectiveKeyword = overrides.keyword !== undefined ? overrides.keyword : keyword;
-      const effectiveLocation = overrides.location !== undefined ? overrides.location : location;
-      const effectiveCategory = overrides.category !== undefined ? overrides.category : category;
-      const effectiveJobType = overrides.jobType !== undefined ? overrides.jobType : jobType;
-      const effectiveJobSchedule =
-        overrides.jobSchedule !== undefined ? overrides.jobSchedule : jobSchedule;
-      const effectiveSortBy = overrides.sortBy !== undefined ? overrides.sortBy : sortBy;
-      const effectiveSortOrder =
-        overrides.sortOrder !== undefined ? overrides.sortOrder : sortOrder;
-      const effectivePage = overrides.page !== undefined ? overrides.page : 1;
-      const effectiveAiSuggested =
-        overrides.aiSuggested !== undefined
-          ? overrides.aiSuggested
-          : aiSuggested || effectiveSortBy === "suggestion";
-
-      try {
-        const data = await searchJobs(token, {
-          keyword: effectiveKeyword,
-          location: effectiveLocation,
-          category: effectiveCategory,
-          jobType: effectiveJobType !== "Job Type" ? effectiveJobType : undefined,
-          jobSchedule: effectiveJobSchedule !== "Schedule" ? effectiveJobSchedule : undefined,
-          sortBy: effectiveSortBy || undefined,
-          sortOrder: effectiveSortOrder || undefined,
-          aiSuggested: effectiveAiSuggested,
-          refreshSuggestions: overrides.refreshSuggestions,
-          page: effectivePage,
-        });
-        onJobsLoaded(data.jobs, {
-          page: data.page,
-          totalPages: data.total_pages,
-          total: data.total,
-          limit: data.limit,
-          onPageChange: (newPage) => void triggerSearchRef.current({ page: newPage }),
-        });
-      } catch (err) {
-        onJobsLoaded([], {
-          page: 1,
-          totalPages: 0,
-          total: 0,
-          limit: 20,
-          onPageChange: (newPage) => void triggerSearchRef.current({ page: newPage }),
-        });
-        setError(err instanceof Error ? err.message : "Failed to load jobs.");
-      }
-    },
-    [
-      aiSuggested,
-      category,
-      jobSchedule,
-      jobType,
-      keyword,
-      location,
-      onJobsLoaded,
-      sortBy,
-      sortOrder,
-      token,
-    ],
-  );
-
-  useEffect(() => {
-    triggerSearchRef.current = triggerSearch;
-  }, [triggerSearch]);
-
-  async function handleReset() {
-    setIsCategoryOpen(false);
-    setIsScheduleOpen(false);
-    setIsJobTypeOpen(false);
-    setIsOrderOpen(false);
-    setJobSchedule("Schedule");
-    setJobType("Job Type");
-    setSortBy("");
-    setSortOrder("");
-    setLocation("");
-    setKeyWord("");
-    setCategory("");
-    setOrderDisplay("Order");
-    setAiSuggested(false);
-    setError("");
-    if (onReset) onReset();
-    await triggerSearch({
-      keyword: "",
-      location: "",
-      category: "",
-      jobType: "Job Type",
-      jobSchedule: "Schedule",
-      sortBy: "",
-      sortOrder: "",
+  function search(next: typeof defaults, refreshSuggestions = false) {
+    setFilters(next);
+    onSearch({
+      keyword: next.keyword.trim(),
+      location: next.location.trim(),
+      category: next.category === defaults.category ? undefined : next.category,
+      jobType: next.jobType === defaults.jobType ? undefined : next.jobType,
+      jobSchedule: next.jobSchedule === defaults.jobSchedule ? undefined : next.jobSchedule,
+      ...SORTS[next.sort],
+      aiSuggested: !isRecruiter && (next.aiSuggested || next.sort === "Best AI match"),
+      refreshSuggestions,
       page: 1,
-      aiSuggested: false,
     });
   }
 
-  useEffect(() => {
-    if (searchedTokenRef.current === token) return;
-    searchedTokenRef.current = token;
-    void triggerSearch();
-  }, [token, triggerSearch]);
-
   function handleSearch(event: FormEvent<HTMLFormElement>) {
-    if (event) event.preventDefault();
-    triggerSearch();
+    event.preventDefault();
+    search(filters);
   }
 
-  return (
-    <header className="border-b border-gray-200 bg-white">
-      {/* Top Navigation Bar (Consistent with main Navbar) */}
-      <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-        {/* Brand */}
-        <div className="flex items-center gap-2">
-          <a
-            href="/dashboard"
-            onClick={(e) => {
-              if (onNavigateDashboard) {
-                e.preventDefault();
-                onNavigateDashboard();
-              }
-            }}
-            className="text-xl font-bold text-foreground"
-          >
-            Career<span className="text-purple-600">Connect</span>
-          </a>
-        </div>
+  const suggestionsOn = filters.aiSuggested || filters.sort === "Best AI match";
+  const linkClasses = "min-h-9 px-1 sm:px-2.5 focus-visible:ring-purple-700/35";
 
-        {/* User & Navigation */}
-        <div className="flex items-center gap-4">
+  return (
+    <header className="border-b bg-background">
+      <a
+        href="#job-results"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:ring-2 focus:ring-purple-700"
+      >
+        Skip to job results
+      </a>
+      <nav
+        aria-label="Job search navigation"
+        className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5 sm:px-6"
+      >
+        <a
+          href="/dashboard"
+          onClick={(event) => {
+            if (
+              onNavigateDashboard &&
+              !event.metaKey &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !event.altKey
+            ) {
+              event.preventDefault();
+              onNavigateDashboard();
+            }
+          }}
+          className="rounded-sm py-1 text-xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
+        >
+          Career<span className="text-purple-700">Connect</span>
+        </a>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
           {onNavigateDashboard && (
             <Button
               variant="link"
               nativeButton={false}
               role="link"
+              className={linkClasses}
               render={
                 <a
                   href="/dashboard"
-                  onClick={(e) => {
-                    e.preventDefault();
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
                     onNavigateDashboard();
                   }}
                 />
@@ -278,17 +175,18 @@ function JobSearchPageNavbar({
               Dashboard
             </Button>
           )}
-
           {onNavigateSavedJobs && (
             <Button
               variant="link"
               nativeButton={false}
               role="link"
+              className={linkClasses}
               render={
                 <a
                   href="/saved"
-                  onClick={(e) => {
-                    e.preventDefault();
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
                     onNavigateSavedJobs();
                   }}
                 />
@@ -297,299 +195,135 @@ function JobSearchPageNavbar({
               Saved Jobs
             </Button>
           )}
-
           <NotificationBell token={token} onNotificationClick={onNotificationClick} />
-
-          <Button variant="outline" size="sm" onClick={onLogout} disabled={isLoggingOut}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-9 focus-visible:ring-purple-700/35"
+            onClick={onLogout}
+            disabled={isLoggingOut}
+          >
             {isLoggingOut ? "Logging out…" : "Log out"}
           </Button>
         </div>
-      </div>
-
-      {/* Filter & Search Bar */}
-      <div className="border-t border-gray-100 bg-gray-50/50">
-        <div className="mx-auto max-w-5xl px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                placeholder="Describe the job you want"
-                value={keyword}
-                onChange={(event) => setKeyWord(event.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 w-52"
-              />
-
-              <LocationAutocomplete
-                id="search-navbar-location"
-                name="location"
-                value={location}
-                onChange={(val) => setLocation(val)}
-                onSelect={(val) => triggerSearch({ location: val })}
-                placeholder="City, province, or remote"
-                compact
-                className="w-52"
-              />
-
-              <div ref={categoryRef} className="relative inline-block">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCategoryOpen(!isCategoryOpen);
-                    setIsJobTypeOpen(false);
-                    setIsScheduleOpen(false);
-                    setIsOrderOpen(false);
-                  }}
-                  className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 max-w-48 truncate"
-                  title={category || "Category"}
-                >
-                  {category || "Category"} ▾
-                </button>
-
-                {isCategoryOpen && (
-                  <div className="absolute left-0 top-full mt-2 min-w-56 max-h-64 overflow-y-auto rounded-xl bg-white border border-gray-200 shadow-lg z-20 py-1">
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700 font-medium border-b border-gray-100"
-                      onClick={() => {
-                        setCategory("");
-                        setIsCategoryOpen(false);
-                        triggerSearch({ category: "" });
-                      }}
-                    >
-                      All Categories
-                    </button>
-                    {CATEGORIES.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700"
-                        onClick={() => {
-                          setCategory(cat);
-                          setIsCategoryOpen(false);
-                          triggerSearch({ category: cat });
-                        }}
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-                )}
+      </nav>
+      <div className="border-t bg-purple-50/55">
+        <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Browse jobs</h1>
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+            Find postings by role, company, or location.
+          </p>
+          <form
+            onSubmit={handleSearch}
+            aria-label="Search job postings"
+            className="mt-4 grid gap-3"
+          >
+            <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_auto]">
+              <div className="grid gap-1.5">
+                <label htmlFor="job-keyword" className="text-sm font-medium">
+                  Keyword
+                </label>
+                <Input
+                  id="job-keyword"
+                  name="keyword"
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Describe the job you want"
+                  value={filters.keyword}
+                  onChange={(event) => setFilters({ ...filters, keyword: event.target.value })}
+                  className="h-11 bg-background text-base placeholder:text-muted-foreground focus-visible:border-purple-700 focus-visible:ring-purple-700/35 sm:text-sm"
+                />
               </div>
-
-              <button
-                type="button"
-                aria-pressed={aiSuggested}
-                onClick={() => {
-                  const next = !aiSuggested;
-                  setAiSuggested(next);
-                  triggerSearch({ aiSuggested: next, refreshSuggestions: next, page: 1 });
-                }}
-                className={`rounded-md border px-3 py-1.5 text-sm font-medium transition ${aiSuggested ? "border-purple-600 bg-purple-600 text-white" : "border-purple-300 bg-white text-purple-700 hover:bg-purple-50"}`}
-              >
-                ✨ AI suggested
-              </button>
-
-              <div ref={jobTypeRef} className="relative inline-block">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsJobTypeOpen(!isJobTypeOpen);
-                    setIsCategoryOpen(false);
-                    setIsScheduleOpen(false);
-                    setIsOrderOpen(false);
-                  }}
-                  className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  {jobType} ▾
-                </button>
-
-                {isJobTypeOpen && (
-                  <div className="absolute left-0 top-full mt-2 min-w-40 rounded-xl bg-white border border-gray-200 shadow-lg z-20">
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700 font-medium border-b border-gray-100"
-                      onClick={() => {
-                        setJobType("Job Type");
-                        setIsJobTypeOpen(false);
-                        triggerSearch({ jobType: "Job Type" });
-                      }}
-                    >
-                      All Types
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm"
-                      onClick={() => {
-                        setJobType("Permanent");
-                        setIsJobTypeOpen(false);
-                        triggerSearch({ jobType: "Permanent" });
-                      }}
-                    >
-                      Permanent
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm"
-                      onClick={() => {
-                        setJobType("Temporary");
-                        setIsJobTypeOpen(false);
-                        triggerSearch({ jobType: "Temporary" });
-                      }}
-                    >
-                      Temporary
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm"
-                      onClick={() => {
-                        setJobType("Contract");
-                        setIsJobTypeOpen(false);
-                        triggerSearch({ jobType: "Contract" });
-                      }}
-                    >
-                      Contract
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm"
-                      onClick={() => {
-                        setJobType("Internship");
-                        setIsJobTypeOpen(false);
-                        triggerSearch({ jobType: "Internship" });
-                      }}
-                    >
-                      Internship
-                    </button>
-                  </div>
-                )}
+              <div className="grid min-w-0 gap-1.5">
+                <label htmlFor="search-navbar-location" className="text-sm font-medium">
+                  Location
+                </label>
+                <LocationAutocomplete
+                  id="search-navbar-location"
+                  name="location"
+                  value={filters.location}
+                  onChange={(location) => setFilters({ ...filters, location })}
+                  onSelect={(location) => search({ ...filters, location })}
+                  placeholder="City, province, or remote"
+                  compact
+                  className="min-w-0 [&_input]:h-11 [&_input]:text-base sm:[&_input]:text-sm [&_input]:placeholder:text-muted-foreground [&_input]:focus-visible:border-purple-700 [&_input]:focus-visible:ring-purple-700/35"
+                />
               </div>
-
-              <div ref={scheduleRef} className="relative inline-block">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsScheduleOpen(!isScheduleOpen);
-                    setIsCategoryOpen(false);
-                    setIsJobTypeOpen(false);
-                    setIsOrderOpen(false);
-                  }}
-                  className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                >
-                  {jobSchedule} ▾
-                </button>
-
-                {isScheduleOpen && (
-                  <div className="absolute left-0 top-full mt-2 min-w-40 rounded-xl bg-white border border-gray-200 shadow-lg z-20">
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700 font-medium border-b border-gray-100"
-                      onClick={() => {
-                        setJobSchedule("Schedule");
-                        setIsScheduleOpen(false);
-                        triggerSearch({ jobSchedule: "Schedule" });
-                      }}
-                    >
-                      All Schedules
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm"
-                      onClick={() => {
-                        setJobSchedule("Full-time");
-                        setIsScheduleOpen(false);
-                        triggerSearch({ jobSchedule: "Full-time" });
-                      }}
-                    >
-                      Full-time
-                    </button>
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm"
-                      onClick={() => {
-                        setJobSchedule("Part-time");
-                        setIsScheduleOpen(false);
-                        triggerSearch({ jobSchedule: "Part-time" });
-                      }}
-                    >
-                      Part-time
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div ref={orderRef} className="relative inline-block">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsOrderOpen(!isOrderOpen);
-                    setIsCategoryOpen(false);
-                    setIsScheduleOpen(false);
-                    setIsJobTypeOpen(false);
-                  }}
-                  className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 max-w-44 truncate"
-                  title={orderDisplay}
-                >
-                  {orderDisplay} ▾
-                </button>
-
-                {isOrderOpen && (
-                  <div className="absolute left-0 top-full mt-2 min-w-48 rounded-xl bg-white border border-gray-200 shadow-lg z-20 py-1">
-                    <button
-                      type="button"
-                      className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700 font-medium border-b border-gray-100"
-                      onClick={() => {
-                        setOrderDisplay("Order");
-                        setSortBy("");
-                        setSortOrder("");
-                        setIsOrderOpen(false);
-                        triggerSearch({ sortBy: "", sortOrder: "" });
-                      }}
-                    >
-                      Default Order
-                    </button>
-                    {SORT_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700"
-                        onClick={() => {
-                          setOrderDisplay(opt.label);
-                          setSortBy(opt.sortBy);
-                          setSortOrder(opt.sortOrder);
-                          if (opt.aiSuggested) setAiSuggested(true);
-                          setIsOrderOpen(false);
-                          triggerSearch({ sortBy: opt.sortBy, sortOrder: opt.sortOrder });
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <button
+              <Button
                 type="submit"
-                className="rounded-md bg-purple-600 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-purple-700"
+                className="h-11 bg-purple-700 px-5 text-white hover:bg-purple-800 focus-visible:ring-purple-700/35"
               >
-                Search
-              </button>
-            </form>
-
-            <button
-              className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              type="button"
-              onClick={handleReset}
-            >
-              Reset
-            </button>
-          </div>
-
-          {error && (
-            <Alert className="mt-2" variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+                <Search aria-hidden="true" /> Search
+              </Button>
+            </div>
+            <div className="grid gap-x-3 gap-y-2 border-t border-purple-950/10 pt-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+              <div
+                role="group"
+                aria-label="Refine results"
+                className="grid min-w-0 grid-cols-2 gap-2 min-[600px]:grid-cols-4"
+              >
+                <FilterSelect
+                  label="Category"
+                  value={filters.category}
+                  options={CATEGORIES}
+                  onChange={(category) => search({ ...filters, category })}
+                />
+                <FilterSelect
+                  label="Job type"
+                  value={filters.jobType}
+                  options={TYPES}
+                  onChange={(jobType) => search({ ...filters, jobType })}
+                />
+                <FilterSelect
+                  label="Schedule"
+                  value={filters.jobSchedule}
+                  options={SCHEDULES}
+                  onChange={(jobSchedule) => search({ ...filters, jobSchedule })}
+                />
+                <FilterSelect
+                  label="Sort by"
+                  value={filters.sort}
+                  options={sortOptions}
+                  onChange={(sort) => {
+                    if (Object.hasOwn(SORTS, sort)) search({ ...filters, sort: sort as Sort });
+                  }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!isRecruiter && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-pressed={suggestionsOn}
+                    onClick={() =>
+                      search(
+                        {
+                          ...filters,
+                          aiSuggested: !suggestionsOn,
+                          sort: filters.sort === "Best AI match" ? defaults.sort : filters.sort,
+                        },
+                        !suggestionsOn,
+                      )
+                    }
+                    className="h-11 px-3 focus-visible:ring-purple-700/35 aria-pressed:border-purple-500 aria-pressed:bg-purple-100 aria-pressed:text-purple-900"
+                  >
+                    <Sparkles aria-hidden="true" /> AI suggested
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setFilters(defaults);
+                    onReset();
+                  }}
+                  className="h-11 px-3 hover:bg-purple-100 focus-visible:ring-purple-700/35"
+                >
+                  Reset
+                </Button>
+              </div>
+            </div>
+          </form>
         </div>
       </div>
     </header>

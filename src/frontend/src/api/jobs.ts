@@ -37,6 +37,7 @@ export interface JobSearchOptions {
 export function searchJobs(
   token: string | null,
   options: JobSearchOptions = {},
+  signal?: AbortSignal,
 ): Promise<JobListResponse> {
   const {
     keyword,
@@ -66,6 +67,7 @@ export function searchJobs(
 
   return apiRequest(`/api/jobs?${params}`, {
     token,
+    signal,
     fallbackError: "Failed to load jobs.",
     schema: jobListResponseSchema,
   });
