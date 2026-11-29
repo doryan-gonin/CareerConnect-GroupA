@@ -1,5 +1,6 @@
 """Serve the built SPA and the unchanged backend on one origin."""
 
+from os import getenv
 from pathlib import Path
 
 from sqlalchemy import inspect
@@ -10,9 +11,27 @@ from starlette.responses import JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Receive, Scope, Send
 
+# Do this before importing backend.database: an empty URL otherwise triggers
+# URL parsing, and an absent URL would select the local-development default.
+if not getenv("DATABASE_URL"):
+    raise RuntimeError("The release image requires an explicit DATABASE_URL")
+
 from backend.config import AI_API_BASE_URL, AI_API_KEY, AI_MOCK_MODE, AI_MODEL
 from backend.database import engine
 from backend.main import app as backend
+from deploy.postgres_schema import validate as validate_postgres_schema
+
+shipyard = getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1"
+if shipyard and (
+    engine.url.drivername != "postgresql+psycopg"
+    or engine.url.username != "careerconnect"
+    or engine.url.host != "db"
+    or engine.url.port != 5432
+    or engine.url.database != "careerconnect"
+    or not engine.url.password
+    or engine.url.query != {"sslmode": "disable"}
+):
+    raise RuntimeError("Shipyard requires its private PostgreSQL DATABASE_URL")
 
 if not AI_MOCK_MODE:
     provider_settings = {
@@ -42,7 +61,21 @@ def _database_ready() -> bool:
 
 
 async def app(scope: Scope, receive: Receive, send: Send) -> None:
-    # Delegate lifespan so the original startup initializes SQLite before serving.
+    if scope["type"] == "lifespan" and shipyard:
+        # Shipyard runtime performs no DDL. Only the operator initializes or
+        # migrates its schema; a missing or broken schema fails closed.
+        await receive()
+        try:
+            await run_in_threadpool(validate_postgres_schema)
+        except Exception:
+            await send(
+                {"type": "lifespan.startup.failed", "message": "PostgreSQL schema validation failed"}
+            )
+            return
+        await send({"type": "lifespan.startup.complete"})
+        await receive()
+        await send({"type": "lifespan.shutdown.complete"})
+        return
     if scope["type"] != "http":
         await backend(scope, receive, send)
         return

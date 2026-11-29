@@ -1,26 +1,39 @@
-import os
-from sqlmodel import SQLModel, create_engine, Session
-from sqlalchemy import event
-from sqlalchemy.engine import Engine
+from sqlalchemy import event, text
+from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.exc import ArgumentError
+from sqlmodel import Session, SQLModel, create_engine
 
+# Import models for their SQLModel table registrations before create_all runs.
+from backend import models as _models  # noqa: F401
 from backend.config import DATABASE_URL
 
-url = DATABASE_URL
-if url.startswith("postgres://"):
-    url = url.replace("postgres://", "postgresql://", 1)
 
-# Ensure SSL mode is enabled for remote cloud PostgreSQL (Neon)
-if not url.startswith("sqlite") and "sslmode" not in url:
-    separator = "&" if "?" in url else "?"
-    url = f"{url}{separator}sslmode=require"
+def _database_url(value: str) -> URL:
+    if value.startswith("postgres://"):
+        value = value.replace("postgres://", "postgresql://", 1)
+    try:
+        url = make_url(value)
+    except ArgumentError, ValueError:
+        # Parser errors can include the unredacted URL.
+        raise RuntimeError("Invalid DATABASE_URL") from None
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    if url.get_backend_name() == "postgresql" and "sslmode" not in url.query:
+        # Managed/remote servers use TLS. Shipyard explicitly opts out on its
+        # private Docker bridge; don't override an operator's explicit mode.
+        url = url.update_query_dict({"sslmode": "require"})
+    return url
 
-is_sqlite = url.startswith("sqlite")
+
+url = _database_url(DATABASE_URL)
+is_sqlite = url.get_backend_name() == "sqlite"
 connect_args = {"check_same_thread": False} if is_sqlite else {}
 
 # pool_pre_ping=True tests connections before executing queries to prevent SSL disconnect errors
 engine: Engine = create_engine(
     url,
     echo=False,
+    hide_parameters=True,
     connect_args=connect_args,
     pool_pre_ping=True,
     pool_recycle=300  # Recycles connections every 5 minutes
@@ -33,18 +46,20 @@ if is_sqlite:
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
+
 def init_db(target_engine: Engine | None = None):
     target = target_engine or engine
-    from backend import models
     SQLModel.metadata.create_all(target)
-    # Lightweight schema migration for existing SQLite databases
+    if target.dialect.name != "sqlite":
+        return
+    # Lightweight schema migration for existing SQLite databases.
     with Session(target) as session:
         try:
-            from sqlalchemy import text
             session.exec(text("ALTER TABLE user ADD COLUMN is_recruiter BOOLEAN DEFAULT 0 NOT NULL"))
             session.commit()
         except Exception:
             pass
+
 
 def get_session():
     with Session(engine) as session:
