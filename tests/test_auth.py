@@ -47,8 +47,10 @@ class TestLogin:
         assert "Too many failed attempts" in locked_res.json()["detail"]
 
     def test_account_relockout_fixed_after_lockout_expires(self, test_user, client, db_session):
+        from datetime import datetime, timedelta, timezone
+
         from sqlmodel import select
-        from datetime import datetime, timezone, timedelta
+
         from backend.models import User
 
         # Trigger lockout (5 failures)
@@ -106,7 +108,8 @@ class TestRegistration:
 
     def test_registration_creates_profile(self, client, db_session):
         from sqlmodel import select
-        from backend.models import User, Profile
+
+        from backend.models import Profile, User
 
         email = "profile_check@example.com"
         payload = {
@@ -145,8 +148,33 @@ class TestRegistration:
         response = client.post("/api/auth/register", json=payload)
         assert response.status_code == 422
 
+    def test_password_strength_reports_missing_requirements_and_bcrypt_byte_limit(self, client):
+        response = client.post(
+            "/api/auth/register",
+            json={"email_address": "weak@example.com", "password": "A" * 73},
+        )
+        assert response.status_code == 400
+        for requirement in ("no more than 72 bytes", "a lowercase letter", "a number", "a special character"):
+            assert requirement in response.json()["detail"]
+
+        # This is below 72 characters but above 72 UTF-8 bytes.
+        multibyte = client.post(
+            "/api/auth/register",
+            json={"email_address": "multibyte@example.com", "password": "Aa1!" + "é" * 35},
+        )
+        assert multibyte.status_code == 400
+        assert "no more than 72 bytes" in multibyte.json()["detail"]
+
+        short = client.post(
+            "/api/auth/register",
+            json={"email_address": "short@example.com", "password": "Aa1!"},
+        )
+        assert short.status_code == 400
+        assert "at least 8 characters" in short.json()["detail"]
+
     def test_registration_as_recruiter(self, client, db_session):
         from sqlmodel import select
+
         from backend.models import User
 
         payload = {
@@ -298,3 +326,24 @@ class TestRolePermissions:
         app_apps = client.get("/api/applications/me", headers={"Authorization": f"Bearer {app_token}"})
         assert app_apps.status_code == 200
         assert len(app_apps.json()) == 1
+
+
+class TestTokenLifecycle:
+    def test_refresh_rotates_token_and_revokes_old_token(self, client, test_user, login_headers):
+        old_headers = login_headers(test_user)
+        refreshed = client.post("/api/auth/refresh", headers=old_headers)
+        assert refreshed.status_code == 200
+        new_headers = {"Authorization": f"Bearer {refreshed.json()['access_token']}"}
+        assert new_headers != old_headers
+        assert client.get("/api/auth/me", headers=old_headers).status_code == 401
+        assert client.post("/api/auth/refresh", headers=old_headers).status_code == 401
+        me = client.get("/api/auth/me", headers=new_headers)
+        assert me.status_code == 200
+        assert me.json()["id"] == test_user["id"]
+
+    def test_logout_revokes_token(self, client, test_user, login_headers):
+        headers = login_headers(test_user)
+        assert client.get("/api/auth/me", headers=headers).status_code == 200
+        assert client.post("/api/auth/logout", headers=headers).status_code == 204
+        assert client.get("/api/auth/me", headers=headers).status_code == 401
+        assert client.post("/api/auth/refresh", headers=headers).status_code == 401
