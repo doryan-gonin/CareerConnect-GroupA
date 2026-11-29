@@ -19,8 +19,10 @@ if not getenv("DATABASE_URL"):
 from backend.config import AI_API_BASE_URL, AI_API_KEY, AI_MOCK_MODE, AI_MODEL
 from backend.database import engine
 from backend.main import app as backend
+from deploy.postgres_schema import validate as validate_postgres_schema
 
-if getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1" and (
+shipyard = getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1"
+if shipyard and (
     engine.url.drivername != "postgresql+psycopg"
     or engine.url.username != "careerconnect"
     or engine.url.host != "db"
@@ -59,7 +61,21 @@ def _database_ready() -> bool:
 
 
 async def app(scope: Scope, receive: Receive, send: Send) -> None:
-    # Delegate lifespan so the original startup initializes the database before serving.
+    if scope["type"] == "lifespan" and shipyard:
+        # Shipyard runtime performs no DDL. Only the operator initializes or
+        # migrates its schema; a missing or broken schema fails closed.
+        await receive()
+        try:
+            await run_in_threadpool(validate_postgres_schema)
+        except Exception:
+            await send(
+                {"type": "lifespan.startup.failed", "message": "PostgreSQL schema validation failed"}
+            )
+            return
+        await send({"type": "lifespan.startup.complete"})
+        await receive()
+        await send({"type": "lifespan.shutdown.complete"})
+        return
     if scope["type"] != "http":
         await backend(scope, receive, send)
         return

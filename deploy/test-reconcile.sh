@@ -69,6 +69,7 @@ case "$1 $2" in
     if [[ $SCENARIO == legacy-preserved-unhealthy ]]; then echo sha256:legacy; else echo sha256:candidate; fi ;;
   compose\ *)
     [[ $* != *'ps --all --quiet app' ]] || echo candidate-container
+    if [[ $SCENARIO == schema-missing && $* == *'postgres_schema validate'* ]]; then exit 1; fi
     if [[ $SCENARIO == wrong-engine && $* == *'exec -T app'* ]]; then exit 1; fi ;;
   pull\ *) ;;
   *) exit 9 ;;
@@ -151,6 +152,9 @@ jq -e --arg image "$TEST_IMAGE" --arg commit "$TEST_SHA" \
 [[ ! -e "$STATE_DIRECTORY/previous" ]]
 run already-current beta
 [[ ! -s "$DOCKER_LOG" ]]
+if run schema-missing beta; then exit 1; fi
+if grep -qF ' up ' "$DOCKER_LOG"; then exit 1; fi
+[[ ! -e "$STATE_DIRECTORY/current" ]]
 
 if run postgres-unhealthy beta; then exit 1; fi
 grep -F "$OLD_IMAGE compose --project-name careerconnect-beta --file $config/beta/compose.yaml up " "$DOCKER_LOG" >/dev/null

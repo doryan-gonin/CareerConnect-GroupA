@@ -1,13 +1,13 @@
 # PostgreSQL cutover on Shipyard
 
-Cut over **one environment at a time**. The tracked `compose.yaml` and new reconciler require PostgreSQL; they never activate SQLite. Do not overwrite the installed legacy `compose.yaml`, env files or reconciler while either environment still uses them. No release copies data. PostgreSQL startup creates missing tables, not missing columns or enum labels. Rehearse a separately reviewed, authorized restore for the exact branch schema, map native enum labels, and reset sequences after explicit-ID inserts. Keep `/data` mounted for resumes.
+Cut over **one environment at a time**. The tracked `compose.yaml` and new reconciler require PostgreSQL; they never activate SQLite. Do not overwrite the installed legacy `compose.yaml`, env files or reconciler while either environment still uses them. No release copies data. The Shipyard app never creates or migrates tables. Prepare the schema explicitly before activating the release. Rehearse a separately reviewed, authorized restore for the exact branch schema, map native enum labels, and reset sequences after explicit-ID inserts. Keep `/data` mounted for resumes.
 
 | Environment | New config directory | PostgreSQL volume | App port |
 | --- | --- | --- | --- |
 | `main` | `/etc/careerconnect/postgres/main` | `careerconnect-main_postgres` | 8211 |
 | `beta` | `/etc/careerconnect/postgres/beta` | `careerconnect-beta_postgres` | 8212 |
 
-Each DB uses its project's internal `database` network, no published port, and a separate role and passwords. The app connects as `careerconnect`, which owns its database but cannot create roles or databases and is not a superuser. PostgreSQL 18 uses `/var/lib/postgresql/18/docker` inside its persistent `/var/lib/postgresql` mount.
+Each DB uses its project's internal `database` network, no published port, and independent passwords. `postgres` owns the database. The scoped `careerconnect_schema_owner` role owns the `public` schema and its objects, but cannot log in. The runtime role has `search_path=public`; the `PUBLIC` pseudo-role has no permissions on that schema. The app's `careerconnect` role has database CONNECT, schema/type USAGE, table SELECT/INSERT/UPDATE/DELETE, and sequence USAGE; it does not inherit the owner role and cannot run schema DDL. Only the DB container gets the admin credential. PostgreSQL 18 uses `/var/lib/postgresql/18/docker` inside its persistent `/var/lib/postgresql` mount. Each DB starts with a 512 MiB memory limit, 64 MiB shared buffers and a 30-connection limit. Validate restore/load headroom; these are not production capacity guarantees.
 
 ## 1. Stage PostgreSQL without restarting the app
 
@@ -76,13 +76,30 @@ shipyard_postgres pull db
 shipyard_postgres up -d --no-deps --no-build --pull never --wait --wait-timeout 90 db
 ```
 
-The DB can be staged and restarted independently while the legacy app continues serving; do not use `--remove-orphans`. Verify the installed init script matches the reviewed file, both env files are root-owned `0600`, the new config directory is root-owned `0700`, and container mount metadata shows the named volume and read-only init script. Do not print env files, raw `compose config`, or container environments. Verify the restore privately with aggregate/non-destructive checks before any traffic switch.
+The DB can be staged and restarted independently while the legacy app continues serving; do not use `--remove-orphans`. Verify the installed init script matches the reviewed file, both env files are root-owned `0600`, the new config directory is root-owned `0700`, and container mount metadata shows the named volume and read-only init script. Do not print env files, raw `compose config`, or container environments.
+## 2. Prepare and validate the schema before starting the app
 
-## 2. Activate the verified PostgreSQL release
+Confirm the target branch's **current push CI** passed `Backend`, `Frontend` and `Release image`, and exposes exactly one `Shipyard PostgreSQL image …` digest. Set `image` to that digest, pull it, and verify its OCI revision matches the commit. Smoke-test the exact digest in a disposable project, preferably on the target platform. PR runs never publish a release digest.
 
-1. Confirm the target branch's **current push CI** passed `Backend`, `Frontend` and `Release image`, and exposes exactly one `Shipyard PostgreSQL image …` digest. Smoke-test that exact digest in a disposable project (not the target Compose project), preferably on the target platform. The CI built image was tested before publishing; a PR run never publishes a release digest.
-2. Restrict routing, quiesce app traffic and writes, and stop **only the selected environment's** timer. Wait for any reconcile to finish. Save a protected, root-only pre-cutover snapshot of the legacy Compose, env file, reconciler, effective systemd unit/overrides, release state and exact image digest, and consistent SQLite and upload backups. Make sure the old image can still be pulled by digest or retain a protected copy of the image. Retain these securely for the agreed rollback window; preserve the legacy files on disk for the other environment. Never place a backup or credentials in Git.
-3. Install the reviewed service as an **instance-specific unit**, not as a replacement for the shared template. This replaces the selected instance's executable while leaving the other environment untouched. Confirm there are no unmanaged drop-ins overriding `ExecStart`. If `/var/lib/$project` contains a `paused` marker, resolve the reason before resuming.
+**Fresh database:** Generate initial DDL from the verified app image with no network and no credentials. Apply it as a root operator via a local socket inside the DB container. The SQL runs as the NOLOGIN schema owner for that transaction only. Run this once against an empty `public` schema, not against an imported or previously bootstrapped schema:
+
+```bash
+docker run --rm --network none --read-only "$image" python -m deploy.postgres_schema emit |
+  shipyard_postgres exec -T --user postgres db psql -X -w -v ON_ERROR_STOP=1 -d careerconnect -q
+```
+
+**Legacy import:** Prefer creating the target schema with the same command and loading mapped data only into it using the reviewed restore process. If the restore creates objects itself, it must finish them under `careerconnect_schema_owner` in `public` with the required grants. Existing `public` imports need no schema remapping. Do not replay source database/role ownership or add schema-owner membership to the app role. A volume initialized by an earlier revision may still have an app-owned database or app-owned objects; the Docker init script does not rerun. Use a fresh dedicated volume or an explicit, separately reviewed ownership/schema migration; never delete populated data to retry.
+
+**Both paths:** Validate grants, tables, columns and enum labels using the same app image and runtime credentials. This command does not start the app or run DDL. Verify any import privately with aggregate/non-destructive checks, including write isolation, before any traffic switch. Schema validation does not replace data checks or a migration/rollback rehearsal.
+
+```bash
+shipyard_postgres run --rm --no-deps --pull never -T app python -m deploy.postgres_schema validate
+```
+
+## 3. Activate the verified PostgreSQL release
+
+1. Restrict routing, quiesce app traffic and writes, and stop **only the selected environment's** timer. Wait for any reconcile to finish. Save a protected, root-only pre-cutover snapshot of the legacy Compose, env file, reconciler, effective systemd unit/overrides, release state and exact image digest, and consistent SQLite and upload backups. Make sure the old image can still be pulled by digest or retain a protected copy of the image. Retain these securely for the agreed rollback window; preserve the legacy files on disk for the other environment. Never place a backup or credentials in Git.
+2. Install the reviewed service as an **instance-specific unit**, not as a replacement for the shared template. This replaces the selected instance's executable while leaving the other environment untouched. Confirm there are no unmanaged drop-ins overriding `ExecStart`. If `/var/lib/$project` contains a `paused` marker, resolve the reason before resuming.
 
    ```bash
    install -m 0644 deploy/careerconnect@.service "/etc/systemd/system/careerconnect@$env.service"
@@ -91,8 +108,8 @@ The DB can be staged and restarted independently while the legacy app continues 
    systemctl start "careerconnect@$env.service"
    ```
 
-   The new reconciler requires the staged files, verifies the push digest/revision, activates `app` against `db`, checks the running engine and the public app endpoints on loopback, and records `database: "postgresql"` in `current`. A pre-cutover `current` record does not prevent activation, even if its commit matches. The old reconciler ignores the new digest record and cannot switch either app on merge alone. On a fresh install, install and enable the tracked `careerconnect@.timer` template only for the selected instance.
-4. Verify `current` has the expected commit, digest and PostgreSQL marker. Set `image` from the verified `current` record before using `shipyard_postgres` on the app. Check `/healthz` and `/jobs` and confirm the backend's database and UTC session without printing the URL:
+   The new reconciler requires the staged files, verifies the push digest/revision, validates the prepared schema before it can replace the app, then starts `app` against `db`, checks the running engine and the public app endpoints on loopback, and records `database: "postgresql"` in `current`. A pre-cutover `current` record does not prevent activation, even if its commit matches. The old reconciler ignores the new digest record and cannot switch either app on merge alone. On a fresh install, install and enable the tracked `careerconnect@.timer` template only for the selected instance.
+3. Verify `current` has the expected commit, digest and PostgreSQL marker. Set `image` from the verified `current` record before using `shipyard_postgres` on the app. Check `/healthz` and `/jobs` and confirm the backend's database and UTC session without printing the URL:
 
    ```bash
    image=$(jq -er 'select(.database == "postgresql") | .image' "$state/current")
@@ -110,7 +127,7 @@ The DB can be staged and restarted independently while the legacy app continues 
 
    Verify authorizations and any approved authenticated read/write checks privately, including separation between sites, before resuming routing and enabling the selected timer. Do not resume a failed cutover just because `systemctl start` returned success: reconcile may exit cleanly while waiting for CI or if paused.
 
-## 3. Recovery and settings changes
+## 4. Recovery and settings changes
 
 - **PostgreSQL image rollback:** Stop the selected timer and wait for reconcile. Restore a compatible digest from `previous` only if that state contains `database: "postgresql"`. Run `shipyard_postgres up -d --no-build --pull never --wait --wait-timeout 90 app`, verify health, and update `current` to the restored release state. Do not restore or delete either volume just to roll back the image. The same command with the verified current digest and `--force-recreate` applies app settings changes.
 - **Emergency SQLite recovery (operator-only):** Keep routing restricted and the timer stopped. Preserve PostgreSQL and reconcile any writes since cutover before returning to stale SQLite data. Recover the exact pre-cutover SQLite/upload state, digest, env file and Compose configuration **from the protected snapshot**. Run that snapshot's Compose manually with the same project name; do not remove orphans or volumes. Restore the selected environment's release state and legacy service binding from the snapshot without replacing files used by the other environment. Record and verify recovery before reopening traffic. Keep automation stopped until the environment is ready for a verified PostgreSQL release again. Do not add a marker, fallback URL, or alternate Compose file to the PostgreSQL release.
