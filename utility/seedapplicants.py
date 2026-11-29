@@ -1,7 +1,9 @@
 """
-Seed script to populate CareerConnect database with sample applicants and applications
-for testing Recruiter Dashboard applicant filtering & sorting.
-Run utility/seedjobs.py first so the demo recruiter and job postings exist.
+Disposable local development seeder for Recruiter Dashboard filtering and sorting.
+
+Run utility/seedjobs.py first on the same disposable local database.
+Uses fixed test logins; never run either script against Shipyard or restored data.
+Use utility/seed_demo.py for public synthetic acceptance fixtures.
 """
 import sys
 from datetime import datetime, timedelta, timezone
