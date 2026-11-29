@@ -1,25 +1,40 @@
 import os
-os.environ["TESTING"] = "1"
-
-import pytest
-import bcrypt
-from fastapi.testclient import TestClient
-from sqlmodel import SQLModel, Session, create_engine
-from sqlalchemy.pool import StaticPool
 from datetime import datetime, timedelta, timezone
+from tempfile import gettempdir
 
-from backend.main import app
+import bcrypt
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+# Ignore developer configuration, including live database and provider credentials.
+os.environ.update(
+    TESTING="1",
+    PYTHON_DOTENV_DISABLED="1",
+    DATABASE_URL="sqlite://",
+    UPLOAD_DIR=gettempdir(),  # The client fixture replaces this with a per-test directory.
+    AI_MOCK_MODE="false",
+    AI_API_KEY="",
+    AI_API_BASE_URL="",
+    AI_MODEL="",
+)
+os.environ.setdefault("JWT_SECRET_KEY", "careerconnect-test-secret-key-32-bytes")
+
 from backend.database import get_session
+from backend.main import app
 from backend.models import (
-    JobViewLog,
-    User,
-    Resume,
-    Job,
-    JobType,
-    JobSchedule,
     Application,
     ApplicationStatus,
+    Job,
+    JobSchedule,
+    JobType,
+    JobViewLog,
+    Resume,
+    User,
 )
+from backend.routers import profiles
 
 TEST_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=timezone.utc)  # Fixed UTC time for tests
 
@@ -41,9 +56,19 @@ def setup_and_teardown_db():
     # Drops all tables after each test
     SQLModel.metadata.drop_all(engine)
 
+@pytest.fixture(autouse=True)
+def prevent_live_ai_requests(monkeypatch):
+    # Provider-path tests replace this guard with their own stub response.
+    def unexpected_post(*args, **kwargs):
+        pytest.fail("AI HTTP requests must be stubbed")
+
+    monkeypatch.setattr(httpx, "post", unexpected_post)
+
+
 @pytest.fixture
-def client():
-    # Provides a test client with overidden DB dependency
+def client(monkeypatch, tmp_path):
+    monkeypatch.setattr(profiles, "UPLOAD_DIR", tmp_path)
+    # Provides a test client with overridden DB dependency
     def override_get_db():
         with Session(engine) as session:
             yield session
@@ -61,6 +86,19 @@ def client():
 def db_session():
     with Session(engine) as session:
         yield session
+
+@pytest.fixture
+def login_headers(client):
+    def login(user):
+        response = client.post(
+            "/api/auth/login",
+            json={"email_address": user["email_address"], "password": user["password"]},
+        )
+        assert response.status_code == 200, response.text
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return login
+
 
 # ---------------------------------- Users -------------------------------------
 @pytest.fixture
@@ -129,6 +167,14 @@ def recruiter_user():
             "is_recruiter": True,
         }
 
+@pytest.fixture
+def other_recruiter_headers(client, login_headers):
+    user = {"email_address": "other-recruiter@example.com", "password": "Recruiter@123"}
+    response = client.post("/api/auth/register", json={**user, "is_recruiter": True})
+    assert response.status_code == 201
+    return login_headers(user)
+
+
 # ---------------------------------- Resumes -----------------------------------
 @pytest.fixture
 def add_resumes_for_user(test_user, tmp_path):
@@ -154,6 +200,25 @@ def add_resumes_for_user(test_user, tmp_path):
             session.refresh(resume)
 
     return resumes
+
+@pytest.fixture
+def recruiter_job(client, recruiter_user, login_headers):
+    response = client.post(
+        "/api/jobs",
+        json={
+            "title": "Backend developer",
+            "company_name": "Acme",
+            "description": "Build APIs",
+            "location": "Montreal",
+            "category": "Engineering",
+            "job_type": "Permanent",
+            "job_schedule": "Full-time",
+        },
+        headers=login_headers(recruiter_user),
+    )
+    assert response.status_code == 201
+    return response.json()
+
 
 # ----------------------------------- Jobs -------------------------------------
 # It is important to note that test_user in this case is the recruiter
@@ -261,7 +326,7 @@ def test_views(test_user, test_jobs):
 
 # ------------------------------- Applications ---------------------------------
 @pytest.fixture
-def candidate_application(client, recruiter_user, second_user, add_resumes_for_user):
+def candidate_application(recruiter_user, second_user, tmp_path):
     """
     Creates an application where recruiter_user is recruiter and second_user is applicant.
     Returns recruiter_user, applicant_user, and the created application object.
@@ -282,10 +347,12 @@ def candidate_application(client, recruiter_user, second_user, add_resumes_for_u
         session.commit()
         session.refresh(job)
 
+        resume_file = tmp_path / "applicant_resume.pdf"
+        resume_file.write_bytes(b"%PDF-1.4 test resume")
         resume = Resume(
             user_id=second_user["id"],
-            file_name="applicant_resume.pdf",
-            file_path="/tmp/applicant_resume.pdf",
+            file_name=resume_file.name,
+            file_path=str(resume_file),
             is_default=True,
         )
         session.add(resume)
