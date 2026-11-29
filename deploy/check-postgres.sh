@@ -48,6 +48,7 @@ jq -e '
   (.services.db.ports // [] | length == 0) and
   (.services.db.networks | keys == ["database"]) and
   (.services.app.networks | keys == ["database", "edge"]) and
+  (.services.db.mem_limit | tonumber) == 536870912 and
   (.services.db.volumes | any(.source == "postgres" and .target == "/var/lib/postgresql"))
 ' <<< "$model" >/dev/null
 expected_db=$(jq -er '.services.db.image | select(test("^postgres:18[.][0-9]+@sha256:[0-9a-f]{64}$"))' <<< "$model")
@@ -80,6 +81,7 @@ compose up -d --no-build --pull never --no-deps --wait --wait-timeout 90 db
 db=$(compose ps -q db)
 [[ $(docker inspect --format '{{.Image}}' "$db") == "$(docker image inspect --format '{{.Id}}' "$expected_db")" ]]
 [[ -z $(docker port "$db") ]]
+[[ $(docker inspect --format '{{.HostConfig.Memory}}' "$db") == 536870912 ]]
 docker inspect --format '{{json .Mounts}}' "$db" | jq -e --arg volume "${project}_postgres" '
   any(.Type == "volume" and .Name == $volume and .Destination == "/var/lib/postgresql") and
   any(.Type == "bind" and .RW == false and .Destination == "/docker-entrypoint-initdb.d/10-careerconnect.sh")
@@ -96,6 +98,21 @@ grep -qF 'Shipyard requires its private PostgreSQL DATABASE_URL' "$sandbox/sqlit
 if compose run --rm --no-deps -T app env -u DATABASE_URL \
   python -c 'import deploy.app' >"$sandbox/missing-url.log" 2>&1; then exit 1; fi
 grep -qF 'The release image requires an explicit DATABASE_URL' "$sandbox/missing-url.log"
+
+validate_schema() { compose run --rm --no-deps --pull never -T app python -m deploy.postgres_schema validate; }
+if validate_schema >"$sandbox/schema-missing.log" 2>&1; then exit 1; fi
+grep -qF 'PostgreSQL schema is missing table' "$sandbox/schema-missing.log"
+[[ $(compose ps -q app) == "$old_app" ]]
+# Only the isolated operator command gets local peer-authenticated admin access.
+docker run --rm --network none --read-only "$CAREERCONNECT_IMAGE" python -m deploy.postgres_schema emit |
+  compose exec -T --user postgres db psql -X -w -v ON_ERROR_STOP=1 -d careerconnect -q
+validate_schema
+compose exec -T --user postgres db psql -X -w -v ON_ERROR_STOP=1 -d careerconnect -q \
+  -c 'GRANT CREATE ON SCHEMA public TO careerconnect'
+if validate_schema >"$sandbox/schema-overprivileged.log" 2>&1; then exit 1; fi
+grep -qF 'role, schema ownership, or search path check failed' "$sandbox/schema-overprivileged.log"
+compose exec -T --user postgres db psql -X -w -v ON_ERROR_STOP=1 -d careerconnect -q \
+  -c 'REVOKE CREATE ON SCHEMA public FROM careerconnect'
 compose up -d --no-build --pull never --wait --wait-timeout 90 app
 [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q app)") == "$expected_app_id" ]]
 
@@ -103,20 +120,32 @@ compose up -d --no-build --pull never --wait --wait-timeout 90 app
 compose exec -T app python - <<'PY'
 from urllib.request import Request, urlopen
 import json
+import os
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from backend.config import AI_MOCK_MODE
 from backend.database import engine
 
 assert AI_MOCK_MODE and engine.dialect.name == "postgresql"
+assert "POSTGRES_PASSWORD" not in os.environ and "CAREERCONNECT_DB_PASSWORD" not in os.environ
 with engine.connect() as conn:
     assert conn.execute(text("SHOW server_version_num")).scalar_one().startswith("18")
     assert conn.execute(text("SHOW TimeZone")).scalar_one() == "UTC"
+    assert conn.execute(text("SHOW shared_buffers")).scalar_one() == "64MB"
+    assert conn.execute(text("SHOW max_connections")).scalar_one() == "30"
+    assert conn.execute(text("SELECT current_schema()")).scalar_one() == "public"
     assert conn.execute(text("SELECT current_user")).scalar_one() == "careerconnect"
     assert not conn.execute(text("SELECT rolsuper OR rolcreatedb OR rolcreaterole "
                                  "FROM pg_roles WHERE rolname = current_user")).scalar_one()
     assert not conn.execute(text("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")).scalar_one()
+
+try:
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE public.smoke_runtime_must_not_create (id integer)"))
+        raise AssertionError("The runtime unexpectedly has DDL privileges")
+except ProgrammingError as error:
+    assert error.orig.sqlstate == "42501"
 
 bad_engine = create_engine(engine.url.set(password="intentionally-wrong"))
 try:
@@ -147,4 +176,4 @@ request = Request("http://127.0.0.1:8080/api/auth/login", data=payload,
 with urlopen(request, timeout=15) as response:
     assert json.load(response)["access_token"]
 PY
-printf 'PostgreSQL 18 smoke passed (image identity, private mounts, staged restart, no SQLite fallback, app API, persistence).\n'
+printf 'PostgreSQL 18 smoke passed (image identity, private mounts, staged restart, no fallback, least privilege, caps, app API, persistence).\n'

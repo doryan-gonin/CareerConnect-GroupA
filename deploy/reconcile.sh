@@ -135,6 +135,13 @@ if [[ $(branch_head) != "$sha" || -e "$state/paused" ]]; then
   exit 0
 fi
 
+# Verify the prepared schema with the candidate image and runtime role before
+# Compose can replace the active app. This is read-only and never starts the DB.
+if ! compose run --rm --no-deps --pull never -T app python -m deploy.postgres_schema validate; then
+  log 'PostgreSQL schema not ready; initialize or migrate it before deploying'
+  exit 1
+fi
+
 # Validate the running app, its browser entrypoint, and API before recording release success.
 if compose up --detach --no-build --pull never --wait --wait-timeout 90 app &&
   postgres_running &&
