@@ -1,6 +1,9 @@
 """
-Seed script to populate CareerConnect database with realistic job postings
-for testing and demonstration of Feature 2 (Job Search & Filtering).
+Disposable local development seeder for Job Search & Filtering.
+
+Uses a fixed test login and fictional vacancies with real company names.
+Never run this script (especially --reset) against Shipyard or restored data.
+Use utility/seed_demo.py for public synthetic acceptance fixtures.
 """
 import sys
 import argparse
@@ -359,8 +362,8 @@ def seed_jobs(reset: bool = False):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Seed CareerConnect database with sample job postings")
-    parser.add_argument("--reset", action="store_true", help="Delete all existing jobs before seeding")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reset", action="store_true", help="Delete all jobs and bookmarks in the disposable local database")
     args = parser.parse_args()
 
     seed_jobs(reset=args.reset)

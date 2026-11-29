@@ -1,48 +1,22 @@
 """Insert only CareerConnect's synthetic demo fixtures; never reset application data.
 
 Read an environment-specific credentials JSON object on stdin. Run explicitly as
-an operator, not at app startup. Do not use the legacy seed-reset on live data.
+an operator, not at app startup. Developer seeders and legacy restores are separate.
 """
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import bcrypt
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 # The source checkout and the release image can both resolve backend imports.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from backend.config import UPLOAD_DIR
-from backend.database import engine
-from backend.models import (
-    Application,
-    ApplicationStatus,
-    FluencyLevel,
-    InterviewRole,
-    InterviewSession,
-    InterviewSessionMessage,
-    Job,
-    JobSchedule,
-    JobSuggestion,
-    JobType,
-    JobViewLog,
-    LinkType,
-    Notification,
-    NotificationType,
-    Profile,
-    ProfileEducation,
-    ProfileExperience,
-    ProfileLanguage,
-    ProfileLink,
-    Resume,
-    SavedJob,
-    SearchLog,
-    User,
-)
 
 PREFIX = "[DEMO] "
 COMPANY = "CareerConnect Demo — fictional employer"
@@ -82,47 +56,141 @@ def synthetic_pdf() -> bytes:
     )
 
 
-def account(session: Session, environment: str, role: str, credentials: dict) -> User:
-    email = f"cc-demo-{environment}-{role}@example.com"
-    password = credentials[role + "Password"].encode()
-    if not 24 <= len(password) <= 72:
-        raise ValueError("Each fixture account needs a unique random password (24–72 bytes).")
-    recruiter = role == "recruiter"
-    existing = session.exec(select(User).where(User.email_address == email)).one_or_none()
-    if existing:
-        if existing.is_recruiter != recruiter or not bcrypt.checkpw(
-            password, existing.password_hash.encode()
-        ):
-            raise ValueError(
-                "Existing fixture account does not match supplied credentials and role."
-            )
-        return existing
-    user = User(
-        email_address=email,
-        password_hash=bcrypt.hashpw(password, bcrypt.gensalt()).decode(),
-        is_recruiter=recruiter,
+class SeedError(Exception):
+    """An operator-facing refusal; the message must not contain credentials."""
+
+
+def fixture_passwords(credentials: object) -> dict[str, bytes]:
+    passwords = {}
+    for role in ("candidate", "recruiter"):
+        value = credentials.get(role + "Password") if isinstance(credentials, dict) else None
+        try:
+            password = value.encode() if isinstance(value, str) else b""
+        except UnicodeEncodeError:
+            password = b""
+        if not 24 <= len(password) <= 72:
+            raise SeedError("Each fixture account needs a unique random password (24–72 bytes).")
+        passwords[role] = password
+    if passwords["candidate"] == passwords["recruiter"]:
+        raise SeedError("Use different passwords for candidate and recruiter.")
+    return passwords
+
+
+def fixture_email(environment: str, role: str) -> str:
+    return f"cc-demo-{environment}-{role}@example.com"
+
+
+def existing_catalog(session: Session, environment: str, passwords: dict[str, bytes], path: Path) -> bool:
+    """Check for an existing installation or a reserved-account collision without writing."""
+    from backend.models import Job, Resume, User
+
+    accounts = {}
+    for role, password in passwords.items():
+        email = fixture_email(environment, role)
+        user = session.exec(select(User).where(User.email_address == email)).one_or_none()
+        if user is None:
+            continue
+        try:
+            matches = bcrypt.checkpw(password, user.password_hash.encode())
+        except ValueError:
+            matches = False
+        if not matches or user.is_recruiter != (role == "recruiter"):
+            raise SeedError("A reserved fixture account does not match the supplied credentials and role.")
+        accounts[role] = user
+    if not accounts:
+        return False
+    if len(accounts) != 2:
+        raise SeedError("Only one reserved fixture account exists; refusing to seed a partial catalog.")
+    titles = {PREFIX + title for title, _, _, _ in JOBS}
+    existing_titles = session.exec(
+        select(Job.title).where(
+            Job.recruiter_id == accounts["recruiter"].id,
+            Job.company_name == COMPANY,
+            Job.title.in_(titles),
+        )
+    ).all()
+    if set(existing_titles) != titles or len(existing_titles) != len(titles):
+        raise SeedError("The fixture catalog has missing or duplicate postings; refusing to modify it.")
+    resume = session.exec(
+        select(Resume.id).where(
+            Resume.user_id == accounts["candidate"].id,
+            Resume.file_path == str(path),
+        )
+    ).first()
+    if resume is None or not path.is_file() or path.is_symlink():
+        raise SeedError("The fixture resume is missing or not a regular file; refusing to modify it.")
+    return True
+
+
+def seed(environment: str, credentials: object, *, dry_run: bool = False) -> dict:
+    passwords = fixture_passwords(credentials)
+    # Backend configuration creates UPLOAD_DIR on import. Refuse a missing
+    # directory before importing it, so the preview doesn't create one.
+    upload_dir = os.environ.get("UPLOAD_DIR")
+    if not upload_dir or not Path(upload_dir).is_dir():
+        raise SeedError("Set UPLOAD_DIR to the target's existing upload directory.")
+    if not os.environ.get("DATABASE_URL"):
+        raise SeedError("Set DATABASE_URL explicitly to the target database.")
+
+    from backend.config import UPLOAD_DIR
+    from backend.database import engine
+    from backend.models import (
+        Application,
+        ApplicationStatus,
+        FluencyLevel,
+        InterviewRole,
+        InterviewSession,
+        InterviewSessionMessage,
+        Job,
+        JobSchedule,
+        JobSuggestion,
+        JobType,
+        JobViewLog,
+        LinkType,
+        Notification,
+        NotificationType,
+        Profile,
+        ProfileEducation,
+        ProfileExperience,
+        ProfileLanguage,
+        ProfileLink,
+        Resume,
+        SavedJob,
+        SearchLog,
+        User,
     )
-    session.add(user)
-    session.flush()
-    return user
 
-
-def seed(environment: str, credentials: dict) -> dict:
-    if credentials["candidatePassword"] == credentials["recruiterPassword"]:
-        raise ValueError("Use different passwords for candidate and recruiter.")
-    now = datetime.now(timezone.utc)
+    # Connecting to a missing SQLite path would create an empty DB, even for a dry run.
+    if engine.dialect.name == "sqlite" and not Path(engine.url.database or "").is_file():
+        raise SeedError("The configured SQLite database file does not exist; initialize the app first.")
+    path = UPLOAD_DIR / f"careerconnect-demo-{environment}.pdf"
     created_file = None
     try:
         with Session(engine) as session, session.begin():
-            candidate = account(session, environment, "candidate", credentials)
-            recruiter = account(session, environment, "recruiter", credentials)
-            jobs = session.exec(select(Job).where(Job.recruiter_id == recruiter.id)).all()
-            if jobs:
-                by_title = {job.title: job for job in jobs if job.company_name == COMPANY}
-                if any(PREFIX + title not in by_title for title, _, _, _ in JOBS):
-                    raise ValueError("The fixture catalog is incomplete; refusing to overwrite it.")
-                return {"created": False, "jobs": len(JOBS)}
+            if existing_catalog(session, environment, passwords, path):
+                result = {"created": False, "jobs": len(JOBS)}
+                if dry_run:
+                    result.update(dryRun=True, wouldCreate=False)
+                return result
 
+            resume_at_path = session.exec(select(Resume.id).where(Resume.file_path == str(path))).first()
+            if resume_at_path is not None or path.exists() or path.is_symlink():
+                raise SeedError("The fixture resume path is already in use; refusing to overwrite it.")
+            if dry_run:
+                return {"created": False, "dryRun": True, "wouldCreate": True, "jobs": len(JOBS)}
+
+            now = datetime.now(timezone.utc)
+            accounts = {
+                role: User(
+                    email_address=fixture_email(environment, role),
+                    password_hash=bcrypt.hashpw(password, bcrypt.gensalt()).decode(),
+                    is_recruiter=role == "recruiter",
+                )
+                for role, password in passwords.items()
+            }
+            candidate, recruiter = accounts["candidate"], accounts["recruiter"]
+            session.add_all(accounts.values())
+            session.flush()
             profile = Profile(user_id=candidate.id, first_name="Demo", last_name="Candidate")
             session.add_all(
                 [profile, Profile(user_id=recruiter.id, first_name="Demo", last_name="Recruiter")]
@@ -171,10 +239,6 @@ def seed(environment: str, credentials: dict) -> dict:
                 session.add(job)
             session.flush()
 
-            path = UPLOAD_DIR / f"careerconnect-demo-{environment}.pdf"
-            with path.open("xb") as file:
-                created_file = path
-                file.write(synthetic_pdf())
             resume = Resume(
                 user_id=candidate.id,
                 file_name="demo-resume.pdf",
@@ -242,6 +306,10 @@ def seed(environment: str, credentials: dict) -> dict:
                         justification="Synthetic match: this posting fits the demo profile.",
                     )
                 )
+            session.flush()
+            with path.open("xb") as file:
+                created_file = path
+                file.write(synthetic_pdf())
         return {"created": True, "jobs": len(jobs), "accounts": 2, "applications": 1}
     except BaseException:
         if created_file is not None:
@@ -252,8 +320,21 @@ def seed(environment: str, credentials: dict) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("environment", choices=("main", "beta", "local"))
+    parser.add_argument("--dry-run", action="store_true", help="Check the target without inserting fixtures.")
     args = parser.parse_args()
-    print(json.dumps(seed(args.environment, json.load(sys.stdin))))
+    try:
+        credentials = json.load(sys.stdin)
+    except (ValueError, UnicodeError):
+        raise SystemExit("Expected a credentials JSON object on stdin.") from None
+    try:
+        result = seed(args.environment, credentials, dry_run=args.dry_run)
+    except SeedError as exc:
+        raise SystemExit(str(exc)) from None
+    except SQLAlchemyError:
+        raise SystemExit("Database operation failed; check the target schema and connectivity.") from None
+    except OSError:
+        raise SystemExit("Upload operation failed; check the target upload directory and permissions.") from None
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":
