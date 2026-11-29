@@ -134,13 +134,13 @@ test.describe("Saved jobs", () => {
   }) => {
     await login(page, applicant);
     const card = await browseJob(page, job);
-    await card.getByText(job.title, { exact: true }).click();
-    await expect(page.getByRole("link", { name: job.title, exact: true })).toBeVisible();
+    await card.getByRole("button", { name: job.title, exact: true }).click();
+    const preview = page.getByRole("region", { name: job.title, exact: true });
+    await expect(preview.getByRole("link", { name: "Expand", exact: true })).toBeVisible();
 
-    const bookmarks = page.getByTestId("bookmark-button");
-    await expect(bookmarks).toHaveCount(2);
-    await bookmarks.last().click();
-    await expect(page.getByRole("button", { name: remove, exact: true })).toHaveCount(2);
+    await preview.getByRole("button", { name: save, exact: true }).click();
+    await expect(preview.getByRole("button", { name: remove, exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: remove, exact: true })).toBeVisible();
   });
 
   test("applicant can open the posting for a saved job", async ({
@@ -188,8 +188,9 @@ test.describe("Saved jobs", () => {
   test("recruiters do not see bookmark buttons", async ({ page, recruiter, job }) => {
     await login(page, recruiter);
     const card = await browseJob(page, job);
-    await card.getByText(job.title, { exact: true }).click();
-    await expect(page.getByRole("link", { name: job.title, exact: true })).toBeVisible();
+    await card.getByRole("button", { name: job.title, exact: true }).click();
+    const preview = page.getByRole("region", { name: job.title, exact: true });
+    await expect(preview.getByRole("link", { name: "Expand", exact: true })).toBeVisible();
     await expect(page.getByTestId("bookmark-button")).toHaveCount(0);
   });
 });

@@ -33,7 +33,7 @@ test("candidate can save a job and remove it from saved jobs", async ({ page, re
   await page.getByPlaceholder("Describe the job you want").fill(job.title);
   await page.getByRole("button", { name: "Search", exact: true }).click();
 
-  const jobCard = page.locator('[role="button"]').filter({ hasText: job.title }).first();
+  const jobCard = page.getByTestId("job-card").filter({ hasText: job.title });
   await jobCard.getByRole("button", { name: "Save job", exact: true }).click();
   await expect(
     jobCard.getByRole("button", { name: "Remove saved job", exact: true }),
@@ -86,8 +86,10 @@ test("candidate filters jobs by category and toggles AI suggestions", async ({ p
   const designJob = await createJob(request, recruiter, { category: "Design" });
   await login(page, await createUser(request));
   await page.getByRole("link", { name: "Browse Jobs", exact: true }).click();
-  await page.getByRole("button", { name: "Category ▾", exact: true }).click();
-  await page.getByRole("button", { name: "Data Science & AI", exact: true }).click();
+  const category = page.getByRole("combobox", { name: "Category", exact: true });
+  await category.press("Enter");
+  await page.getByRole("option", { name: "Data Science & AI", exact: true }).click();
+  await expect(category).toBeFocused();
   await expect(page.getByText(dataJob.title, { exact: true })).toBeVisible();
   await expect(page.getByText(designJob.title, { exact: true })).toHaveCount(0);
   const suggestions = page.getByRole("button", { name: /AI suggested/ });

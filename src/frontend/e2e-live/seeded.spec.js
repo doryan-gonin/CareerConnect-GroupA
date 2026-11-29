@@ -38,7 +38,7 @@ test("seeded candidate can browse jobs, saved jobs, applications, profile, and r
   const job = page.getByTestId("job-card").filter({ hasText: jobs.applied });
   await expect(job).toBeVisible();
   await page.getByRole("button", { name: /AI suggested/ }).click();
-  await expect(job.getByText("✨ AI suggested", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(job.getByText("AI suggested", { exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
 test("seeded candidate can see notifications, analytics, and resume an interview", async ({
