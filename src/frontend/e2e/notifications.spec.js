@@ -69,8 +69,21 @@ test("candidate notification click from job search opens the referenced context"
   await page
     .getByRole("button", { name: new RegExp(`Interview Invitation: ${job.title}`) })
     .click();
+  await expect(page).toHaveURL(`/jobs/${job.id}`);
   await expect(page.getByRole("heading", { name: job.title, exact: true })).toBeVisible();
-  expect((await notifications(request, candidate)).unread_count).toBe(before.unread_count - 1);
+  const invitation = before.notifications.find(
+    (item) => item.title === `Interview Invitation: ${job.title}`,
+  );
+  expect(invitation?.is_read).toBe(false);
+  await expect
+    .poll(async () => {
+      const current = await notifications(request, candidate);
+      return {
+        unread: current.unread_count,
+        read: current.notifications.find((item) => item.id === invitation.id)?.is_read,
+      };
+    })
+    .toEqual({ unread: before.unread_count - 1, read: true });
 });
 
 test("recruiter receives a new-application notification for the correct application", async ({
@@ -89,5 +102,5 @@ test("recruiter receives a new-application notification for the correct applicat
   await expect(page.getByText(`New Application: ${job.title}`, { exact: true })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(`New Application: ${job.title}`) }).click();
   await expect(page.getByRole("heading", { name: job.title, exact: true })).toBeVisible();
-  expect((await notifications(request, recruiter)).unread_count).toBe(0);
+  await expect.poll(async () => (await notifications(request, recruiter)).unread_count).toBe(0);
 });
