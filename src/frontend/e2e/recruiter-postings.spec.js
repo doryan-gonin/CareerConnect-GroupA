@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { createApplication, createJob, createUser, loginViaUi } from './helpers.js'
+
+const postingCard = (page, title) => page.getByRole('article').filter({
+  has: page.getByRole('heading', { name: title, exact: true }),
+})
+
+test('recruiter reviews an applicant resume and closes and reopens a posting', async ({ page, request }) => {
+  const recruiter = await createUser(request, { isRecruiter: true })
+  const candidate = await createUser(request)
+  const job = await createJob(request, recruiter)
+  await createApplication(request, candidate, job)
+  await loginViaUi(page, recruiter)
+
+  await page.goto(`/jobs/${job.id}`)
+  await expect(page.getByRole('heading', { name: job.title, exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply Now', exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+
+  const posting = postingCard(page, job.title)
+  await posting.getByRole('button', { name: 'View Applicants', exact: true }).click()
+  await expect(posting.getByText(`· ${candidate.email}`, { exact: true })).toBeVisible()
+  await posting.getByRole('button', { name: 'View Resume', exact: true }).click()
+  const modal = page.getByRole('dialog', { name: /Resume/ })
+  await expect(modal).toBeVisible()
+  await expect(modal.locator('iframe')).toHaveAttribute('src', /^blob:/)
+  await modal.getByRole('button', { name: 'Close modal', exact: true }).click()
+  await expect(modal).toBeHidden()
+
+  page.once('dialog', (dialog) => dialog.accept())
+  await posting.getByRole('button', { name: 'Close Job', exact: true }).click()
+  await expect(posting.getByText('Closed', { exact: true })).toBeVisible()
+  page.once('dialog', (dialog) => dialog.accept())
+  await posting.getByRole('button', { name: 'Reopen Job', exact: true }).click()
+  await expect(posting.getByText('Active', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(posting.getByText('Active', { exact: true })).toBeVisible()
+})
+
+test('recruiter can create and edit a job posting', async ({ page, request }) => {
+  await loginViaUi(page, await createUser(request, { isRecruiter: true }))
+  await page.getByRole('button', { name: '+ Create Job', exact: true }).click()
+  const form = page.locator('form').filter({
+    has: page.getByRole('heading', { name: 'Create Job Posting', exact: true }),
+  })
+  const title = `Created E2E Job ${randomUUID()}`
+  await form.getByLabel('Job Title', { exact: true }).fill(title)
+  await form.getByLabel('Company Name', { exact: true }).fill('E2E Company')
+  await form.getByLabel('Location', { exact: true }).fill('Montreal, QC')
+  await form.getByPlaceholder(/Describe the responsibilities/).fill('Build reliable products.')
+  await form.getByRole('button', { name: 'Publish Job', exact: true }).click()
+  const posting = postingCard(page, title)
+  await expect(posting).toBeVisible()
+
+  await posting.getByRole('button', { name: 'Edit Job', exact: true }).click()
+  await posting.getByLabel('Job Title', { exact: true }).fill(`${title} Updated`)
+  await posting.getByRole('button', { name: 'Save Changes', exact: true }).click()
+  await expect(postingCard(page, `${title} Updated`)).toBeVisible()
+  await page.reload()
+  await expect(postingCard(page, `${title} Updated`)).toBeVisible()
+  await expect(posting).toHaveCount(0)
+})

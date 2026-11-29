@@ -1,91 +1,109 @@
 import { expect } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { BACKEND_URL } from '../playwright.config.js'
 
+export const API = `${BACKEND_URL}/api`
 export const PASSWORD = 'E2e@Pass123'
 
-function uniqueSuffix() {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+export async function json(response) {
+  expect(response.ok(), `${response.url()}: ${response.status()} ${await response.text()}`).toBeTruthy()
+  return response.json()
 }
 
-// Creates a user through the API and returns { email, password, token }
 export async function createUser(request, { isRecruiter = false } = {}) {
-  const email = `${isRecruiter ? 'recruiter' : 'applicant'}-${uniqueSuffix()}@example.com`
-
-  const register = await request.post(`${BACKEND_URL}/api/auth/register`, {
+  const email = `e2e-${randomUUID()}@example.com`
+  await json(await request.post(`${API}/auth/register`, {
     data: { email_address: email, password: PASSWORD, is_recruiter: isRecruiter },
-  })
-  expect(register.ok(), await register.text()).toBeTruthy()
-
-  const login = await request.post(`${BACKEND_URL}/api/auth/login`, {
+  }))
+  const { access_token: token } = await json(await request.post(`${API}/auth/login`, {
     data: { email_address: email, password: PASSWORD },
-  })
-  expect(login.ok(), await login.text()).toBeTruthy()
-  const { access_token: token } = await login.json()
-
-  return { email, password: PASSWORD, token }
+  }))
+  return { email, headers: { Authorization: `Bearer ${token}` } }
 }
 
-// Creates an active job posting owned by the given recruiter, with a unique title
 export async function createJob(request, recruiter, overrides = {}) {
-  const title = `E2E Saved Job ${uniqueSuffix()}`
-  const response = await request.post(`${BACKEND_URL}/api/jobs`, {
-    headers: { Authorization: `Bearer ${recruiter.token}` },
+  return json(await request.post(`${API}/jobs`, {
+    headers: recruiter.headers,
     data: {
-      title,
+      title: `E2E Frontend Engineer ${randomUUID()}`,
       company_name: 'E2E Corp',
       description: 'A job posting created by the end-to-end test suite.',
       location: 'Montreal, QC',
-      category: 'Engineering',
+      category: 'Software Engineering',
       job_type: 'Permanent',
       job_schedule: 'Full-time',
-      salary_min: 60000,
-      salary_max: 80000,
+      salary_min: 70000,
+      salary_max: 90000,
       ...overrides,
     },
-  })
-  expect(response.ok(), await response.text()).toBeTruthy()
-  return response.json()
+  }))
 }
 
 export async function closeJob(request, recruiter, jobId) {
-  const response = await request.delete(`${BACKEND_URL}/api/jobs/${jobId}`, {
-    headers: { Authorization: `Bearer ${recruiter.token}` },
-  })
-  expect(response.ok(), await response.text()).toBeTruthy()
+  await json(await request.delete(`${API}/jobs/${jobId}`, { headers: recruiter.headers }))
 }
 
 export async function getSavedJobIds(request, user) {
-  const response = await request.get(`${BACKEND_URL}/api/saved-jobs/ids`, {
-    headers: { Authorization: `Bearer ${user.token}` },
-  })
-  expect(response.ok(), await response.text()).toBeTruthy()
-  return response.json()
+  return json(await request.get(`${API}/saved-jobs/ids`, { headers: user.headers }))
 }
 
 export async function saveJobViaApi(request, user, jobId) {
-  const response = await request.post(`${BACKEND_URL}/api/saved-jobs/${jobId}`, {
-    headers: { Authorization: `Bearer ${user.token}` },
-  })
-  expect(response.ok(), await response.text()).toBeTruthy()
+  await json(await request.post(`${API}/saved-jobs/${jobId}`, { headers: user.headers }))
 }
 
-// Logs in through the real login form and waits for the dashboard
+export function resumeFile(name = 'resume.pdf') {
+  return {
+    name,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF'),
+  }
+}
+
+export async function createResume(request, candidate) {
+  return json(await request.post(`${API}/profiles/me/resumes`, {
+    headers: candidate.headers,
+    multipart: { file: resumeFile() },
+  }))
+}
+
+export async function createApplication(request, candidate, job) {
+  const resume = await createResume(request, candidate)
+  return json(await request.post(`${API}/jobs/${job.id}/apply`, {
+    headers: candidate.headers,
+    data: { resume_id: resume.id },
+  }))
+}
+
+export async function notifications(request, user) {
+  return json(await request.get(`${API}/notifications`, { headers: user.headers }))
+}
+
+// Logs in through the real form and waits for either role's dashboard.
 export async function loginViaUi(page, user) {
   await page.goto('/login')
-  await page.getByLabel('Email').fill(user.email)
-  await page.getByLabel('Password').fill(user.password)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await page.getByLabel('Email', { exact: true }).fill(user.email)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Log in', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^(Recruiter )?Dashboard$/ })).toBeVisible()
 }
 
-// Opens the job browsing page and narrows the list to a single job by title
+export const jobSearchField = (page) => page.getByPlaceholder('Describe the job you want')
+export const jobCard = (page, title) => page.getByTestId('job-card').filter({
+  has: page.getByRole('heading', { name: title, exact: true }),
+})
+
+export async function searchJobs(page, keyword) {
+  await expect(page.getByText('Loading jobs…', { exact: true })).toBeHidden()
+  await jobSearchField(page).fill(keyword)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+}
+
+// Opens the job browsing page and narrows the list to a single posting.
 export async function searchJobByTitle(page, title) {
   await page.goto('/jobs')
-  const search = page.getByPlaceholder('Describe the job you want')
-  await search.fill(title)
-  await search.press('Enter')
-  const card = page.getByTestId('job-card').filter({ hasText: title })
-  await expect(card).toHaveCount(1)
+  await searchJobs(page, title)
+  const card = jobCard(page, title)
+  await expect(card).toBeVisible()
   return card
 }
 
@@ -97,3 +115,11 @@ export async function openSavedJobsTab(page) {
   await expect(section.getByText('Loading saved jobs…')).toHaveCount(0)
   return section
 }
+
+export const notificationBell = (page) => page.getByRole('button', {
+  name: /^Notifications \(\d+ unread\)$/,
+})
+
+export const notificationRow = (page, title) => page.getByRole('listitem').filter({
+  has: page.getByText(title, { exact: true }),
+})
