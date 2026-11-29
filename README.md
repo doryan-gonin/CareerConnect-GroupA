@@ -1,6 +1,8 @@
 # CareerConnect - Group A (Fall 2027)
 ### SOEN341: Software Process | Concordia University
 
+**Live app:** [Main](https://careerconnect.joojoo-lab.xyz) · [Beta](https://careerconnect-beta.joojoo-lab.xyz)
+
 ![Python](https://img.shields.io/badge/Python-yellow?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-%23009688?logo=fastapi&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-%23003B57?logo=sqlite&logoColor=white)
