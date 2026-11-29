@@ -162,6 +162,7 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
           bash deploy/check-image.sh "$REGISTRY_IMAGE:$RELEASE_TAG"
+          bash deploy/check-postgres.sh "$REGISTRY_IMAGE:$RELEASE_TAG"
 
       - name: Publish the verified image to GHCR
         id: publish
@@ -179,8 +180,8 @@ jobs:
           printf 'digest=%s\n' "$image_ref" >> "$GITHUB_OUTPUT"
           printf 'Published `%s` for `%s`.\n' "$image_ref" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
 
-      # Shipyard reads this successful step from the public Jobs API. The
-      # digest survives artifact expiration and cannot be replaced by a tag.
-      - name: Shipyard image ${{ steps.publish.outputs.digest }}
+      # Only the PostgreSQL reconciler recognizes this record. An installed
+      # pre-cutover SQLite reconciler must not deploy a PostgreSQL release.
+      - name: Shipyard PostgreSQL image ${{ steps.publish.outputs.digest }}
         if: github.event_name == 'push'
         run: echo 'Published release recorded.'
