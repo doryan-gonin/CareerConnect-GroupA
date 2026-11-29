@@ -4,16 +4,19 @@ import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from sqlite3 import SQLITE_CONSTRAINT_FOREIGNKEY
 from typing import Annotated, List
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from backend.config import UPLOAD_DIR
 from backend.database import get_session
 from backend.dependencies import get_current_applicant, get_current_user
 from backend.models import (
+    Application,
     Profile,
     ProfileEducation,
     ProfileEducationCreate,
@@ -427,25 +430,38 @@ def delete_resume(
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
 
-    was_default = resume.is_default
+    conflict_detail = "Cannot delete a resume attached to an application."
+    application_id = session.exec(
+        select(Application.id).where(Application.resume_id == resume_id).limit(1)
+    ).first()
+    if application_id is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict_detail)
 
-    # Delete file from server
-    if os.path.exists(resume.file_path):
-        os.remove(resume.file_path)
-
-    # Delete database entry
-    session.delete(resume)
-    session.commit()
-
-    # If deleted resume was default, assign the most recently uploaded resume as default
-    if was_default:
+    # Promote a fallback in the same transaction as deleting the default resume.
+    file_path = Path(resume.file_path)
+    if resume.is_default:
         fallback = session.exec(
             select(Resume)
-            .where(Resume.user_id == current_user.id)
+            .where(Resume.user_id == current_user.id, Resume.id != resume_id)
             .order_by(Resume.uploaded_at.desc())
+            .limit(1)
         ).first()
-
         if fallback:
             fallback.is_default = True
-            session.add(fallback)
-            session.commit()
+
+    session.delete(resume)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        # An application may have been submitted after the check above.
+        if (
+            getattr(exc.orig, "sqlite_errorcode", None) == SQLITE_CONSTRAINT_FOREIGNKEY
+            or getattr(exc.orig, "sqlstate", None) == "23503"  # PostgreSQL foreign key violation
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=conflict_detail
+            ) from exc
+        raise
+
+    file_path.unlink(missing_ok=True)
