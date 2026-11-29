@@ -13,14 +13,9 @@ import type {
 } from "../api/types";
 
 const PERIOD_CHARTS = [
-  { title: "Searches", endpoint: "searches", valueKey: "count", unit: "searches" },
-  { title: "Applications", endpoint: "applications", valueKey: "count", unit: "applications" },
-  {
-    title: "Viewed postings",
-    endpoint: "views",
-    valueKey: "unique_postings",
-    unit: "postings viewed",
-  },
+  { title: "Searches", endpoint: "searches", unit: "searches" },
+  { title: "Applications", endpoint: "applications", unit: "applications" },
+  { title: "Viewed postings", endpoint: "views", unit: "postings viewed" },
 ] as const;
 
 function formatSalary(value: number) {
@@ -164,7 +159,7 @@ function AnalyticsPage({ token, onBack }: { token: string; onBack: () => void })
               <AnalyticsBarChart
                 points={toChartPoints(data)}
                 groupBy={data.group_by}
-                valueKey={chart.valueKey}
+                valueKey="count"
                 unit={chart.unit}
               />
             )}

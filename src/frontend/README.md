@@ -34,7 +34,7 @@ vp check               # format, lint, and type checks
 
 The equivalent npm scripts (`npm run build`, `npm run lint`, `npm test`, and
 so on) use the project-local `vp` binary. Vitest discovers `*.test.*` and
-`*.spec.*` files outside `e2e/`.
+`*.spec.*` files outside `e2e/` and `e2e-live/`.
 
 ## TypeScript migration
 
@@ -93,3 +93,7 @@ the Playwright runner. If the Playwright suite is enabled for a checkout,
 install its browser with `vp exec playwright install --with-deps chromium` and
 run it with `vp exec playwright test`. The Vite+ build, lint, format, and unit
 test commands do not install or invoke Playwright.
+
+`npm run e2e` uses a disposable database and mock AI. For the separate
+seeded checks against the public beta deployment, see the
+[synthetic data and acceptance test runbook](../../deploy/demo-data.md).
