@@ -1,11 +1,12 @@
 services:
   app:
     image: ${CAREERCONNECT_IMAGE:?set CAREERCONNECT_IMAGE to the published image reference}
-    # This Shipyard-only file holds the JWT secret and live AI settings.
+    # This Shipyard-only file holds the JWT secret, AI settings, and opt-in DB URL.
     # Never copy it into the build context or GitHub Actions.
     env_file:
       - ${CAREERCONNECT_ENV_FILE:?set CAREERCONNECT_ENV_FILE to the runtime env file}
     environment:
+      # The PostgreSQL overlay removes this override to read the URL from env_file.
       DATABASE_URL: sqlite:////data/careerconnect.db
       UPLOAD_DIR: /data/uploads
       TESTING: 'false'
@@ -34,7 +35,7 @@ services:
     cpus: 1.0
     pids_limit: 128
     restart: unless-stopped
-    # The image checks /healthz, including SQLite readiness.
+    # The image checks /healthz, including database readiness.
 
 volumes:
   data:

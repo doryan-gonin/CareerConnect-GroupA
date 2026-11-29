@@ -7,7 +7,7 @@
 
 GitHub Actions runs `Backend` and `Frontend` on pushes and PRs. The `Release image` job builds and smoke-tests the container after both pass. On a push to either branch it publishes to `ghcr.io/doryan-gonin/careerconnect-groupa` using the built-in `GITHUB_TOKEN`; PRs and manual runs never publish or deploy. No SSH or AI secrets are needed in GitHub Actions.
 
-Shipyard checks each branch head roughly every five minutes. It pulls the immutable image digest from the successful `Release image` job for the exact current commit, verifies the image's revision label, starts it with Docker Compose, and checks database readiness, the browser entrypoint, and the API. If those checks fail, it attempts to restore the previous digest and waits 20 minutes before retrying. Treat anyone who can push to a deployment branch as a deployer. Protect both branches with PR review and require the `Backend`, `Frontend`, and `Release image` checks before exposing them to real users. Each environment has its own network, JWT secret, and Docker volume (`careerconnect-main_data` or `careerconnect-beta_data`) holding the SQLite database and resume uploads. Both Shipyard deployments use live AI. GitHub CI stays in mock mode and does not have provider credentials.
+Shipyard checks each branch head roughly every five minutes. It pulls the immutable image digest from the successful `Release image` job for the exact current commit, verifies the image's revision label, starts it with Docker Compose, and checks database readiness, the browser entrypoint, and the API. If those checks fail, it attempts to restore the previous digest and waits 20 minutes before retrying. Treat anyone who can push to a deployment branch as a deployer. Protect both branches with PR review and require the `Backend`, `Frontend`, and `Release image` checks before exposing them to real users. Each environment has its own edge network, JWT secret, and Docker volume (`careerconnect-main_data` or `careerconnect-beta_data`) holding resume uploads and, by default, the SQLite database. [PostgreSQL is an explicit per-environment opt-in](postgres.md). Both Shipyard deployments use live AI. GitHub CI keeps the SQLite fixtures, smoke-tests both database modes, and uses mock AI with no provider credentials.
 
 ## Install after the infrastructure PRs are reviewed
 
@@ -51,7 +51,7 @@ import pub careerconnect-beta careerconnect-beta:8080
 
 Validate and reload Caddy without restarting other apps. Follow the [Cloudflare Tunnel instructions](https://developers.cloudflare.com/tunnel/get-started/#publish-an-application) to add both published application routes to the existing Shipyard tunnel, targeting `http://caddy:80` with the original Host header. The dashboard also creates proxied DNS records. Do not put cloud or app secrets in the repository.
 
-When Caddy can reach both networks and the runtime files are ready, run `sudo systemctl enable --now careerconnect@main.timer careerconnect@beta.timer`. Verify both `https://<hostname>/healthz` and `https://<hostname>/jobs` after the first successful push run deploys. The two hosts are fresh installs; no existing app data is imported. Back up each volume before routing real users and before a schema change. Rolling back the image does **not** roll back the database.
+When Caddy can reach both networks and the runtime files are ready, run `sudo systemctl enable --now careerconnect@main.timer careerconnect@beta.timer`. Verify both `https://<hostname>/healthz` and `https://<hostname>/jobs` after the first successful push run deploys. A fresh install starts on SQLite unless you explicitly enable PostgreSQL. No deployment imports existing data. Back up the database and uploads before routing real users and before a schema change. Rolling back the image does **not** roll back the database.
 
 ## Operate
 
@@ -71,9 +71,9 @@ for env in main beta; do
 done
 ```
 
-The database health check deliberately does not depend on gateway availability. To rotate a key, register its replacement in the gateway, update only that environment's runtime file, recreate that container, rerun the probe, then revoke the old key. To disable live calls, set `AI_MOCK_MODE=true` in the env file and recreate the container. Use the Compose command below with the image digest from `current` instead of `previous`, adding `--force-recreate`. Neither action removes the data volume.
+The database health check deliberately does not depend on gateway availability. To rotate a key, register its replacement in the gateway, update only that environment's runtime file, recreate that container, rerun the probe, then revoke the old key. To disable live calls, set `AI_MOCK_MODE=true` in the env file and recreate the container. On SQLite, use the Compose command below with the image digest from `current` instead of `previous`, adding `--force-recreate`. On PostgreSQL, use `shipyard_postgres up -d --no-build --pull never --force-recreate --wait --wait-timeout 90 app` from the [PostgreSQL runbook](postgres.md). Neither action removes the data volume.
 
-For a manual rollback, pause deployments and redeploy the previous image. Replace `beta` with `main` and port `8212` with `8211` to roll back main:
+For a manual rollback, pause deployments and redeploy the previous image. The following is **for SQLite only**. For an environment on PostgreSQL, use both Compose files and the same database; see [PostgreSQL operations](postgres.md). Replace `beta` with `main` and port `8212` with `8211` to roll back main:
 
 ```bash
 sudo touch /var/lib/careerconnect-beta/paused
@@ -88,4 +88,4 @@ sudo env CAREERCONNECT_IMAGE="$image" \
   sudo cp /var/lib/careerconnect-beta/{previous,current}
 ```
 
-Resume by removing `/var/lib/careerconnect-beta/paused` and starting its timer after fixing the branch. The current successful branch head can then deploy again. Avoid `docker compose down -v`: it deletes the database and uploads.
+Resume by removing `/var/lib/careerconnect-beta/paused` and starting its timer after fixing the branch. The current successful branch head can then deploy again. Avoid `docker compose down -v`: it deletes the volumes for the selected configuration, including uploads and database data.

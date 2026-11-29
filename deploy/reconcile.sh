@@ -12,7 +12,7 @@ esac
 
 repo=doryan-gonin/CareerConnect-GroupA
 state=${STATE_DIRECTORY:-/var/lib/careerconnect-$app}
-config=/etc/careerconnect
+config=${CAREERCONNECT_CONFIG_DIRECTORY:-/etc/careerconnect}
 project=careerconnect-$app
 remote=https://github.com/$repo.git
 api=https://api.github.com/repos/$repo
@@ -24,7 +24,24 @@ exec 9>"$state/reconcile.lock"
 flock -n 9 || exit 0
 
 log() { printf '[%s] %s\n' "$project" "$*"; }
-compose() { docker compose --project-name "$project" --file "$config/compose.yaml" "$@"; }
+compose_files=(--file "$config/compose.yaml")
+postgres=false
+compose() { docker compose --project-name "$project" "${compose_files[@]}" "$@"; }
+configure_database() {
+  [[ -e "$config/$app.postgres.enabled" ]] || return 0
+  # Refuse a missing or ambiguous URL before starting even an older image,
+  # whose image defaults could otherwise silently open the old SQLite file.
+  if [[ $(grep -cE '^[[:space:]]*(export[[:space:]]+)?DATABASE_URL([[:space:]]*[:=]|[[:space:]]*$)' \
+    "$CAREERCONNECT_ENV_FILE" 2>/dev/null || true) != 1 ]] ||
+    ! grep -Eq '^DATABASE_URL=postgresql\+psycopg://careerconnect:[0-9a-f]{64}@db:5432/careerconnect\?sslmode=disable$' "$CAREERCONNECT_ENV_FILE" 2>/dev/null; then
+    log 'PostgreSQL is enabled but the app env file has no valid Shipyard DATABASE_URL'
+    return 1
+  fi
+  postgres=true
+  compose_files+=(--file "$config/compose.postgres.yaml")
+  export CAREERCONNECT_POSTGRES_ENV_FILE=$config/$app.postgres.env
+  export CAREERCONNECT_POSTGRES_INIT_FILE=$config/postgres-init.sh
+}
 branch_head() { git ls-remote --exit-code "$remote" "refs/heads/$branch" | cut -f1; }
 get_github() {
   curl --fail --silent --show-error --max-time 30 \
@@ -81,6 +98,7 @@ if ! valid_image "$image"; then
   log "CI run $run did not publish a valid release digest"
   exit 1
 fi
+configure_database
 export CAREERCONNECT_IMAGE=$image
 log "Pulling $image for $sha from CI run $run"
 if ! docker pull "$image" || [[ $(docker image inspect --format \
@@ -117,6 +135,8 @@ else
   if [[ -n "$current_image" ]]; then
     CAREERCONNECT_IMAGE=$current_image compose up --detach --no-build --pull never \
       --wait --wait-timeout 90 || log "Rollback to $current_sha also failed; inspect container logs"
+  elif [[ "$postgres" == true ]]; then
+    compose stop app || true  # Leave the independently staged database running.
   else
     compose down || true
   fi
