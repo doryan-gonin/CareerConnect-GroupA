@@ -202,7 +202,7 @@ class TestResumes:
         access_token = login_and_get_token(client, test_user["email_address"], test_user["password"])
 
         # Try to set a non-existent resume as default
-        set_default_response = client.patch(f"/api/profiles/me/resumes/999/default", headers={"Authorization": f"Bearer {access_token}"})
+        set_default_response = client.patch("/api/profiles/me/resumes/999/default", headers={"Authorization": f"Bearer {access_token}"})
 
         # Verify the response
         assert set_default_response.status_code == 404
@@ -240,7 +240,7 @@ class TestResumes:
         access_token = login_and_get_token(client, test_user["email_address"], test_user["password"])
 
         # Try to delete a non-existent resume
-        delete_response = client.delete(f"/api/profiles/me/resumes/999", headers={"Authorization": f"Bearer {access_token}"})
+        delete_response = client.delete("/api/profiles/me/resumes/999", headers={"Authorization": f"Bearer {access_token}"})
 
         # Verify the response
         assert delete_response.status_code == 404

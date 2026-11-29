@@ -673,6 +673,7 @@ def apply_to_job(
         status=ApplicationStatus.APPLIED,
     )
     session.add(application)
+    session.flush()  # Assign the ID used by the notification before committing both.
 
     # Notify recruiter about the new application
     notify_new_application_received(
