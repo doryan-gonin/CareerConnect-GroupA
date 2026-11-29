@@ -70,12 +70,14 @@ test("seeded recruiter can review the applicant and download their synthetic PDF
   await expect(page.getByLabel("Application Status", { exact: true })).toHaveValue("Interview");
   await page.getByRole("button", { name: "View Resume", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /Resume/ });
+  await expect(dialog.getByText("demo-resume.pdf", { exact: true })).toBeVisible();
+  // Headless Chromium can emit a separate download for the iframe preview.
   const [download] = await Promise.all([
-    page.waitForEvent("download"),
+    page.waitForEvent("download", {
+      predicate: (file) => file.suggestedFilename() === "demo-resume.pdf",
+    }),
     dialog.getByRole("button", { name: "Download", exact: true }).click(),
   ]);
-  await expect(dialog.getByText("demo-resume.pdf", { exact: true })).toBeVisible();
-  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
   expect(await download.failure()).toBeNull();
   expect(await readFile(await download.path(), "utf8")).toContain("Synthetic resume - React");
 });
