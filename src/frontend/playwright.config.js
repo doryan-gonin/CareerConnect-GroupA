@@ -1,6 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const configuredApiValue = process.env.E2E_API_BASE_URL?.replace(/\/+$/, "");
+if (
+  configuredApiValue &&
+  !["localhost", "127.0.0.1", "[::1]"].includes(new URL(configuredApiValue).hostname)
+) {
+  throw new Error(
+    "The fixture-creating suite requires a loopback API. Use playwright.live.config.js for live beta.",
+  );
+}
 const configuredApiBase = configuredApiValue
   ? /\/api$/.test(configuredApiValue)
     ? configuredApiValue

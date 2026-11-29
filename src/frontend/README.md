@@ -93,3 +93,7 @@ the Playwright runner. If the Playwright suite is enabled for a checkout,
 install its browser with `vp exec playwright install --with-deps chromium` and
 run it with `vp exec playwright test`. The Vite+ build, lint, format, and unit
 test commands do not install or invoke Playwright.
+
+`npm run e2e` uses a disposable database and mock AI. For the separate
+seeded checks against the public beta deployment, see the
+[synthetic data and acceptance test runbook](../../deploy/demo-data.md).
