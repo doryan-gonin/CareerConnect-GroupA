@@ -15,7 +15,7 @@ def _token(client, user):
     return response.json()["access_token"]
 
 
-def test_login_warms_cache_and_ai_filter_includes_explanation(client, test_user, test_jobs):
+def test_ai_filter_populates_cache_and_includes_explanation(client, test_user, test_jobs):
     token = _token(client, test_user)
     response = client.get(
         "/api/jobs", params={"ai_suggested": "true"}, headers={"Authorization": f"Bearer {token}"}
@@ -48,8 +48,16 @@ def test_refresh_clears_stale_rows_for_only_this_applicant(
     client, test_user, second_user, test_jobs, db_session, monkeypatch
 ):
     token = _token(client, test_user)
-    _token(client, second_user)
+    second_token = _token(client, second_user)
     headers = {"Authorization": f"Bearer {token}"}
+    for user_token in (token, second_token):
+        populated = client.get(
+            "/api/jobs",
+            params={"ai_suggested": True},
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert populated.status_code == 200
+        assert populated.json()["total"] == len(test_jobs)
 
     deactivated = db_session.get(Job, test_jobs[-1].id)
     deactivated.is_active = False

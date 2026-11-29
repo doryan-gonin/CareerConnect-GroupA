@@ -80,6 +80,6 @@ remove them. Recruiters cannot save jobs.
 
 ### AI suggested postings
 
-Applicants can enable **AI suggested** in the job search toolbar or choose **Best AI match** from the sort menu. Results include a short justification and are cached per user in `JobSuggestion`. The cache is warmed after applicant login, expires after `AI_SUGGESTIONS_CACHE_TTL_MINUTES` (default 360), and can be refreshed with `POST /api/jobs/suggestions/refresh`.
+Applicants can enable **AI suggested** in the job search toolbar or choose **Best AI match** from the sort menu. Results include a short justification and are cached per user in `JobSuggestion`. The cache is populated when the applicant requests suggestions, expires after `AI_SUGGESTIONS_CACHE_TTL_MINUTES` (default 360), and can be refreshed with `POST /api/jobs/suggestions/refresh`.
 
 The adapter uses the existing OpenAI-compatible settings: `AI_API_BASE_URL` (base URL, for example a Shipyard `.../v1` URL), `AI_API_KEY`, and `AI_MODEL`. It posts to `/chat/completions` with a JSON-only response format. Set `AI_MOCK_MODE=true` for deterministic local/test recommendations; provider failures automatically use the same deterministic fallback. Never commit the API key.

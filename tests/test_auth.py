@@ -378,14 +378,24 @@ class TestTokenLifecycle:
         assert logout.status_code == 204
         assert client.get("/api/auth/me", headers=headers).status_code == 401
 
-    def test_login_survives_suggestion_refresh_failure(self, client, test_user, monkeypatch):
-        def fail_refresh(*args, **kwargs):
-            raise RuntimeError("provider unavailable")
+    def test_login_does_not_generate_suggestions(self, client, test_user, test_jobs, monkeypatch):
+        provider_calls = []
 
-        monkeypatch.setattr("backend.routers.auth.refresh_suggestions", fail_refresh)
+        def track_provider(candidate, jobs):
+            provider_calls.append(jobs)
+            return None
+
+        monkeypatch.setattr(
+            "backend.services.suggestion_service._provider_suggestions", track_provider
+        )
         response = client.post(
             "/api/auth/login",
             json={"email_address": test_user["email_address"], "password": test_user["password"]},
         )
         assert response.status_code == 200
-        assert "access_token" in response.json()
+        assert not provider_calls
+        headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+        suggestions = client.get("/api/jobs", params={"ai_suggested": True}, headers=headers)
+        assert suggestions.status_code == 200
+        assert len(provider_calls) == 1
+        assert suggestions.json()["jobs"][0]["ai_suggested"]

@@ -27,7 +27,7 @@ ssh -o BatchMode=yes shipyard 'sudo -n cat /etc/careerconnect/demo/beta.json' |
   node e2e-live/run.mjs
 ```
 
-This separate Playwright suite is locked to `https://careerconnect-beta.joojoo-lab.xyz`, starts no local server, disables retry and browser artifacts, and reads the passwords from stdin. It logs in as the seeded accounts and checks existing rows. Login may refresh suggestions and viewing jobs or notifications can record analytics or trigger reminders. Never run the regular fixture-creating suite against a live database. The standard `npm run e2e` suite rejects non-loopback API URLs and uses the disposable backend and mock AI by default.
+This separate Playwright suite is locked to `https://careerconnect-beta.joojoo-lab.xyz`, starts no local server, disables retry and browser artifacts, and reads the passwords from stdin. It logs in as the seeded accounts and checks existing rows. AI suggested search may refresh recommendations, and viewing jobs or notifications can record analytics or trigger reminders. Never run the regular fixture-creating suite against a live database. The standard `npm run e2e` suite rejects non-loopback API URLs and uses the disposable backend and mock AI by default.
 
 ## Beta journey coverage
 
