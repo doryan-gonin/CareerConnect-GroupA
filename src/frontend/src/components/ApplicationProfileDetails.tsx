@@ -32,7 +32,7 @@ function SnapshotList<T>({
 }) {
   const nextId = useRef(0);
   return (
-    <section className="space-y-3 border-t pt-4">
+    <section className="flex flex-col gap-3 border-t pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">{title}</h3>
         <Button
@@ -83,8 +83,8 @@ export default function ApplicationProfileDetails({
   disabled: boolean;
 }) {
   return (
-    <fieldset disabled={disabled} className="space-y-4 rounded-lg border p-4">
-      <legend className="px-1 text-lg font-medium">Profile Details for This Application</legend>
+    <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-4">
+      <legend className="mb-2 text-lg font-medium">Profile Details for This Application</legend>
       <p className="text-sm text-muted-foreground">
         Autofilled from your profile. Changes here only apply to this application.
       </p>

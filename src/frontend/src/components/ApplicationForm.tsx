@@ -324,7 +324,7 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
 
       <CardContent>
         {job && (
-          <div className="cc-record-summary">
+          <div className="grid gap-0.5 rounded-lg bg-secondary px-4 py-3 text-secondary-foreground">
             <h2 className="text-base font-semibold wrap-anywhere">{job.title}</h2>
             <p className="text-sm wrap-anywhere">
               {[job.company_name, job.location].filter(Boolean).join(" · ")}
@@ -344,9 +344,11 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
           </Alert>
         )}
 
-        <form noValidate onSubmit={handleSubmit} className="mt-6 flex flex-col gap-5">
-          <div className="rounded-lg border p-4">
-            <h2 className="mb-3 text-lg font-medium">Applicant Information</h2>
+        <form noValidate onSubmit={handleSubmit} className="mt-6 flex flex-col gap-6">
+          <section aria-labelledby="applicant-information">
+            <h2 id="applicant-information" className="mb-3 text-lg font-medium">
+              Applicant Information
+            </h2>
 
             <FieldGroup>
               <Field>
@@ -375,7 +377,7 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
                 <FieldDescription>This is the email on your account.</FieldDescription>
               </Field>
             </FieldGroup>
-          </div>
+          </section>
           {!alreadyApplied && !checkingApplication && (
             <div>
               <h2 className="mb-3 text-lg font-medium">Choose Your Resume</h2>
