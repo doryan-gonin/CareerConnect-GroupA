@@ -1,3 +1,4 @@
+import { ArrowLeft, Send } from "lucide-react";
 import { getMyApplications } from "../api/applications";
 import { getCurrentUser } from "../api/auth";
 import { useEffect, useRef, useState } from "react";
@@ -306,11 +307,10 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
 
   return (
     <Card className="mx-auto max-w-3xl">
-      <Button type="button" variant="link" onClick={onBack}>
-        ← Back to Posting
-      </Button>
-
       <CardHeader>
+        <Button type="button" variant="ghost" onClick={onBack} className="mb-1 w-fit">
+          <ArrowLeft data-icon="inline-start" aria-hidden="true" /> Back to Posting
+        </Button>
         <CardTitle className="text-2xl">
           {checkingApplication
             ? "Application Details"
@@ -323,11 +323,14 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
       </CardHeader>
 
       <CardContent>
-        <div className="rounded-lg bg-muted/40 p-4">
-          <h2 className="font-semibold">{job?.title}</h2>
-          <p className="text-sm text-muted-foreground">{job?.company_name}</p>
-          <p className="text-sm text-muted-foreground">{job?.location}</p>
-        </div>
+        {job && (
+          <div className="cc-record-summary">
+            <h2 className="text-base font-semibold wrap-anywhere">{job.title}</h2>
+            <p className="text-sm wrap-anywhere">
+              {[job.company_name, job.location].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+        )}
 
         {error && (
           <Alert className="mt-4" variant="destructive">
@@ -490,8 +493,9 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
                 !selectedResumeId ||
                 resumeMode === "new"
               }
-              className="w-full"
+              className="min-h-11 w-full"
             >
+              <Send data-icon="inline-start" aria-hidden="true" />
               {isSubmitting ? "Submitting..." : "Submit Application"}
             </Button>
           )}

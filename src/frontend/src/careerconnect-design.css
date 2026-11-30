@@ -1,0 +1,223 @@
+/* CareerConnect: inked edges, paper surfaces, and a clipped corner on key pieces.
+ * Native shadcn variants still own fills, state colors and focus behavior.
+ * Named palettes in appearance.css can supply every color used by these recipes.
+ */
+html:root {
+  --radius: 0.625rem;
+  --cc-surface-radius: 1.25rem;
+  --cc-fold-radius: 0.375rem;
+  --cc-display-weight: 700;
+  --cc-paper-lift: 0 5px 12px -8px color-mix(in oklab, var(--foreground) 30%, transparent);
+}
+
+:root:not([data-palette]),
+:root[data-palette="plum"] {
+  --primary: #5e23b5;
+  --primary-hover: #4c178f;
+  --secondary: #eee5fa;
+  --accent: #e9dcfa;
+  --ring: #6830b7;
+  --loading: #e4d9ef;
+}
+
+:root.dark:not([data-palette]),
+:root.dark[data-palette="plum"] {
+  --primary: #dbb9ff;
+  --primary-hover: #ead1ff;
+  --secondary: #402958;
+  --accent: #4c3464;
+  --ring: #dfb8ff;
+  --loading: #493757;
+}
+
+/* Surfaces use the same cut corner and ink rule at increasing levels of elevation.
+ * Painted details don't add hit-test layers, affect layout or cover a focus outline.
+ */
+:where([data-slot="card"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  border-radius: var(--cc-surface-radius) var(--cc-fold-radius) var(--cc-surface-radius)
+    var(--cc-surface-radius);
+  background-image: linear-gradient(
+    90deg,
+    var(--primary) 3rem,
+    color-mix(in oklab, var(--primary) 24%, transparent) 3rem,
+    transparent 11rem
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+}
+
+:where([data-slot="card"]) {
+  /* Keep the primitive's ring and let ring-0 and shadow utilities compose normally. */
+  @apply shadow-[var(--cc-paper-lift)];
+}
+
+:where([data-slot="card-footer"], [data-slot="dialog-footer"], [data-slot="alert-dialog-footer"]) {
+  border-end-start-radius: var(--cc-surface-radius);
+  border-end-end-radius: var(--cc-surface-radius);
+}
+
+:where([data-slot="alert"]) {
+  border-inline-start-width: 0.25rem;
+  border-radius: var(--radius) var(--cc-fold-radius) var(--radius) var(--radius);
+  /* The rule follows the variant's contrasting ink, including destructive. */
+  border-inline-start-color: currentColor;
+}
+
+:where([data-slot="empty"]) {
+  border-style: dashed;
+  border-radius: var(--cc-surface-radius) var(--cc-fold-radius) var(--cc-surface-radius)
+    var(--cc-surface-radius);
+  background-image: radial-gradient(
+    ellipse at top,
+    color-mix(in oklab, var(--accent) 56%, transparent),
+    transparent 72%
+  );
+}
+
+:where([data-slot="empty-icon"], [data-slot="alert-dialog-media"]) {
+  border-start-end-radius: var(--cc-fold-radius);
+  border-start-start-radius: var(--radius);
+  border-end-start-radius: var(--radius);
+  border-end-end-radius: var(--radius);
+}
+
+:where(
+  [data-slot="select-content"],
+  [data-slot="combobox-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"]
+) {
+  border-radius: var(--radius) var(--cc-fold-radius) var(--radius) var(--radius);
+  /* A fine inset edge anchors compact flyouts without changing their bounds. */
+  @apply inset-shadow-[0_2px_color-mix(in_oklab,var(--primary)_40%,transparent)];
+}
+
+@layer components {
+  /* Contextual compositions; explicit size/layout utilities still take precedence. */
+  .cc-record-summary {
+    @apply grid gap-0.5 border border-border bg-secondary px-4 py-3 text-secondary-foreground;
+    border-radius: var(--radius) var(--cc-fold-radius) var(--radius) var(--radius);
+    border-inline-start: 0.25rem solid var(--primary);
+  }
+}
+
+:where(
+  [data-slot="card-title"],
+  [data-slot="dialog-title"],
+  [data-slot="alert-dialog-title"],
+  [data-slot="empty-title"]
+) {
+  font-weight: var(--cc-display-weight);
+  letter-spacing: -0.035em;
+}
+
+:where(
+  [data-slot="label"],
+  [data-slot="field-label"],
+  [data-slot="field-legend"],
+  [data-slot="alert-title"],
+  [data-slot="select-label"],
+  [data-slot="combobox-label"],
+  [data-slot="dropdown-menu-label"]
+) {
+  font-weight: 650;
+}
+
+@layer components {
+  /* Set floors rather than replacing sizes; explicit larger utility targets still win. */
+  :where(
+    [data-slot="button"],
+    [data-slot="dropdown-menu-trigger"],
+    [data-slot="dialog-trigger"],
+    [data-slot="alert-dialog-trigger"],
+    [data-slot="alert-dialog-action"],
+    [data-slot="alert-dialog-cancel"],
+    [data-slot="dialog-close"]
+  ) {
+    min-block-size: 1.5rem;
+    min-inline-size: 1.5rem;
+  }
+
+  :where([data-slot="input"], [data-slot="select-trigger"], [data-slot="input-group"]):not(
+    :where([data-size="sm"], [data-slot="combobox-content"] [data-slot="input-group"])
+  ) {
+    min-block-size: 2.5rem;
+  }
+}
+
+:where(
+  [data-slot="button"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-slot="dialog-trigger"],
+  [data-slot="alert-dialog-trigger"],
+  [data-slot="alert-dialog-action"],
+  [data-slot="alert-dialog-cancel"]
+):not(:where([data-slot="input-group"] *)) {
+  border-start-end-radius: min(var(--cc-fold-radius), var(--radius));
+  letter-spacing: -0.015em;
+}
+
+:where(
+  [data-slot="input"],
+  [data-slot="select-trigger"],
+  [data-slot="input-group"],
+  [data-slot="textarea"],
+  [data-slot="checkbox"]
+) {
+  border-start-end-radius: var(--cc-fold-radius);
+}
+
+:where([data-slot="checkbox"], [data-slot="radio-group-item"]) {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+:where([data-slot="slider-track"][data-horizontal]) {
+  block-size: 0.375rem;
+}
+
+:where([data-slot="slider-track"][data-vertical]) {
+  inline-size: 0.375rem;
+}
+
+:where([data-slot="slider-thumb"]) {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+:where([data-slot="badge"]) {
+  border-radius: var(--radius) var(--cc-fold-radius) var(--radius) var(--radius);
+  letter-spacing: 0.015em;
+}
+
+:where([data-slot="separator"][data-horizontal]) {
+  background-image: linear-gradient(90deg, var(--selection-border), transparent 5rem);
+}
+
+:where([data-slot="skeleton"]) {
+  border-start-end-radius: var(--cc-fold-radius);
+  background-image: linear-gradient(
+    100deg,
+    color-mix(in oklab, var(--background) 35%, transparent),
+    transparent
+  );
+}
+
+:where([data-slot="spinner"]) {
+  stroke-width: 2.5;
+}
+
+@media (pointer: coarse) {
+  /* Expand menu rows and confirmation actions, without resizing inline tools. */
+  :where(
+    [data-slot="alert-dialog-action"],
+    [data-slot="alert-dialog-cancel"],
+    [data-slot="select-item"],
+    [data-slot="combobox-item"],
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="dropdown-menu-radio-item"]
+  ) {
+    min-block-size: 2.5rem;
+  }
+}
