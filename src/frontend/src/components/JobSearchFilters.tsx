@@ -81,7 +81,7 @@ function JobSearchFilters({ isRecruiter, onSearch, onReset }: Props) {
   const [filters, setFilters] = useState(defaults);
   const sortOptions = Object.keys(SORTS).filter((sort) => !isRecruiter || sort !== "Best AI match");
 
-  function search(next: typeof defaults, refreshSuggestions = false) {
+  function search(next: typeof defaults) {
     setFilters(next);
     onSearch({
       keyword: next.keyword.trim(),
@@ -91,7 +91,6 @@ function JobSearchFilters({ isRecruiter, onSearch, onReset }: Props) {
       jobSchedule: next.jobSchedule === defaults.jobSchedule ? undefined : next.jobSchedule,
       ...SORTS[next.sort],
       aiSuggested: !isRecruiter && (next.aiSuggested || next.sort === "Best AI match"),
-      refreshSuggestions,
       page: 1,
     });
   }
@@ -189,14 +188,11 @@ function JobSearchFilters({ isRecruiter, onSearch, onReset }: Props) {
                 variant="outline"
                 aria-pressed={suggestionsOn}
                 onClick={() =>
-                  search(
-                    {
-                      ...filters,
-                      aiSuggested: !suggestionsOn,
-                      sort: filters.sort === "Best AI match" ? defaults.sort : filters.sort,
-                    },
-                    !suggestionsOn,
-                  )
+                  search({
+                    ...filters,
+                    aiSuggested: !suggestionsOn,
+                    sort: filters.sort === "Best AI match" ? defaults.sort : filters.sort,
+                  })
                 }
                 className="h-11 px-3"
               >

@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, FileSearch, SearchX } from "lucide-react";
+import { ArrowLeft, ChevronDown, ExternalLink, FileSearch, SearchX } from "lucide-react";
 import { cn } from "cn";
-import { recordJobView, saveJob, searchJobs, unsaveJob, type JobSearchOptions } from "../api/jobs";
+import {
+  recordJobView,
+  regenerateJobSuggestions,
+  saveJob,
+  searchJobs,
+  unsaveJob,
+  type JobSearchOptions,
+} from "../api/jobs";
 import type { Job } from "../api/types";
 import { useAsyncResource } from "../hooks/useAsyncResource";
 import { useCandidateJobMetadata } from "../hooks/useCandidateJobMetadata";
@@ -10,6 +17,12 @@ import JobSearchFilters from "./JobSearchFilters";
 import JobSearchPreview from "./JobSearchPreview";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
 import { Skeleton } from "./ui/skeleton";
 
@@ -26,6 +39,8 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
   const [pendingSaveIds, setPendingSaveIds] = useState(() => new Set<number>());
   const [savedOverrides, setSavedOverrides] = useState<Record<number, boolean>>({});
   const [saveError, setSaveError] = useState("");
+  const [isRegeneratingSuggestions, setIsRegeneratingSuggestions] = useState(false);
+  const [regenerateError, setRegenerateError] = useState("");
   const loadJobs = useCallback(
     async (signal: AbortSignal) => {
       try {
@@ -42,6 +57,8 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
     },
     [token, search],
   );
+  const aiSuggestionsActive = !isRecruiter && search.aiSuggested;
+  const showRegenerating = aiSuggestionsActive && isRegeneratingSuggestions;
   const { data: outcome } = useAsyncResource(loadJobs, []);
   // A new search hides the previous response in the same render, before the request effect runs.
   const current = outcome?.token === token && outcome.search === search ? outcome : null;
@@ -119,6 +136,24 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
     setSearch(options);
     setSelectedJobId(null);
     setSaveError("");
+    setRegenerateError("");
+  }
+
+  async function handleRegenerateSuggestions() {
+    if (isRecruiter || !search.aiSuggested || isLoading || isRegeneratingSuggestions) return;
+    setIsRegeneratingSuggestions(true);
+    setRegenerateError("");
+    try {
+      await regenerateJobSuggestions(token);
+      // Preserve the applied filters, including changes made while the request was in flight.
+      setSearch((current) => (current.aiSuggested ? { ...current, page: 1 } : current));
+    } catch (cause) {
+      setRegenerateError(
+        cause instanceof Error ? cause.message : "Failed to regenerate suggestions.",
+      );
+    } finally {
+      setIsRegeneratingSuggestions(false);
+    }
   }
 
   function handleRetry() {
@@ -133,7 +168,7 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
 
   function changePage(page: number) {
     resultsHeading.current?.focus();
-    handleSearch({ ...search, refreshSuggestions: false, page });
+    handleSearch({ ...search, page });
   }
 
   return (
@@ -148,17 +183,25 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
           role="status"
           className={cn(
             "mb-4 text-sm text-muted-foreground",
-            (!isLoading || !hasAttemptedSearch) && "sr-only",
+            !showRegenerating && (!isLoading || !hasAttemptedSearch) && "sr-only",
           )}
         >
-          {isLoading
-            ? hasAttemptedSearch
-              ? "Updating jobs…"
-              : "Loading jobs…"
-            : error
-              ? ""
-              : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"} found`}
+          {showRegenerating
+            ? "Regenerating suggestions…"
+            : isLoading
+              ? hasAttemptedSearch
+                ? "Updating jobs…"
+                : "Loading jobs…"
+              : error
+                ? ""
+                : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"} found`}
         </p>
+        {aiSuggestionsActive && regenerateError && (
+          <Alert variant="destructive" className="mb-3 max-w-xl">
+            <AlertTitle>Couldn’t regenerate suggestions</AlertTitle>
+            <AlertDescription>{regenerateError}</AlertDescription>
+          </Alert>
+        )}
         <div
           className={cn(
             "grid items-start gap-5",
@@ -170,15 +213,37 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
             aria-busy={isLoading}
             className={cn("min-w-0", selectedJob && "hidden lg:block")}
           >
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <h2
-                id="job-results-heading"
-                ref={resultsHeading}
-                tabIndex={-1}
-                className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
-              >
-                Job results
-              </h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-center gap-x-2">
+                <h2
+                  id="job-results-heading"
+                  ref={resultsHeading}
+                  tabIndex={-1}
+                  className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
+                >
+                  Job results
+                </h2>
+                {aiSuggestionsActive && (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="xs" className="h-8 text-muted-foreground" />
+                      }
+                    >
+                      AI suggestions <ChevronDown aria-hidden="true" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent className="w-max min-w-48">
+                      <DropdownMenuItem
+                        className="min-h-9"
+                        disabled={isLoading || isRegeneratingSuggestions}
+                        onClick={() => void handleRegenerateSuggestions()}
+                      >
+                        Regenerate suggestions
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
               {hasResults && (
                 <p aria-hidden="true" className="text-sm tabular-nums text-muted-foreground">
                   {total.toLocaleString()} {total === 1 ? "job" : "jobs"}
