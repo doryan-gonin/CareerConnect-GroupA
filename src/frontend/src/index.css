@@ -157,9 +157,10 @@ body {
   --chart-5: oklch(0.269 0 0);
 }
 
-/* Keep the canvas and content aligned even when routes differ in length. */
+/* Keep the native scrollbar across route lengths without reserving an inset
+   when browsers hide it or a modal locks document scrolling. */
 html:has(.app-shell) {
-  scrollbar-gutter: stable;
+  overflow-y: scroll;
 }
 
 /* Keep the shell live while React cross-fades main. No geometry animation. */
