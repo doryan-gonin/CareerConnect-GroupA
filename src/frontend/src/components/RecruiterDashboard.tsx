@@ -8,6 +8,7 @@ import {
   updateApplicantStatus,
 } from "../api/jobs";
 import CreateJobForm from "./CreateJobForm";
+import JobDeadline from "./JobDeadline";
 import EditJobForm from "./EditJobForm";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
 import ResumeViewerModal from "./ResumeViewerModal";
@@ -467,6 +468,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                       {job.company_name} · {job.location} ·{" "}
                       <span className="text-gray-400">Job ID #{job.id}</span>
                     </p>
+                    <JobDeadline value={job.deadline} active={job.is_active} className="mt-2" />
                   </div>
                 </div>
 

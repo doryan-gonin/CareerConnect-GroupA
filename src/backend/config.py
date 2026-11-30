@@ -28,3 +28,7 @@ AI_API_BASE_URL: str | None = os.getenv("AI_API_BASE_URL")
 AI_MODEL: str | None = os.getenv("AI_MODEL")
 AI_MOCK_MODE: bool = os.getenv("AI_MOCK_MODE", "false").lower() in ("true", "1")
 AI_SUGGESTIONS_CACHE_TTL_MINUTES: int = int(os.getenv("AI_SUGGESTIONS_CACHE_TTL_MINUTES", "360"))
+
+# Preserve beta's three-day reminder window for both reads and the sweep.
+JOB_DEADLINE_REMINDER_HOURS = int(os.getenv("JOB_DEADLINE_REMINDER_HOURS", "72"))
+JOB_DEADLINE_SWEEP_INTERVAL_SECONDS = int(os.getenv("JOB_DEADLINE_SWEEP_INTERVAL_SECONDS", "300"))

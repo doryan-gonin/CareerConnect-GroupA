@@ -1,6 +1,8 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { updateJob } from "../api/jobs";
 import { jobFormSchema } from "../api/schemas";
+import { deadlineInputValue, readDeadlineInput } from "../utils/deadline";
+import JobDeadlineField from "./JobDeadlineField";
 import SliderNumberInput from "./SliderNumberInput";
 import MarkdownEditor from "./MarkdownEditor";
 import LocationAutocomplete from "./LocationAutocomplete";
@@ -59,6 +61,9 @@ export default function EditJobForm({ token, job, onUpdated, onCancel }: Props) 
   );
   const [customCategory, setCustomCategory] = useState(isPresetCategory ? "" : job.category || "");
 
+  const initialDeadlineInput = deadlineInputValue(job.deadline);
+  const [deadlineInput, setDeadlineInput] = useState(initialDeadlineInput);
+  const [deadlineError, setDeadlineError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -79,6 +84,16 @@ export default function EditJobForm({ token, job, onUpdated, onCancel }: Props) 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setDeadlineError("");
+    let deadline: string | null | undefined;
+    try {
+      // Omit unchanged input so an unrelated edit preserves stored seconds
+      // and an existing deadline at an ambiguous DST time.
+      if (deadlineInput !== initialDeadlineInput) deadline = readDeadlineInput(deadlineInput);
+    } catch (err) {
+      setDeadlineError((err as Error).message);
+      return;
+    }
 
     const finalCategory = categorySelect === "Other" ? customCategory.trim() : categorySelect;
     if (!finalCategory) {
@@ -89,6 +104,7 @@ export default function EditJobForm({ token, job, onUpdated, onCancel }: Props) 
     const payload: JobUpdate = {
       ...form,
       category: finalCategory,
+      deadline,
       job_type: isJobType(form.job_type) ? form.job_type : undefined,
       job_schedule: isJobSchedule(form.job_schedule) ? form.job_schedule : undefined,
       min_hours_per_week:
@@ -293,6 +309,16 @@ export default function EditJobForm({ token, job, onUpdated, onCancel }: Props) 
           </Select>
         </Field>
       </div>
+
+      <JobDeadlineField
+        value={deadlineInput}
+        error={deadlineError}
+        onChange={(value) => {
+          setDeadlineInput(value);
+          setDeadlineError("");
+        }}
+        canClear
+      />
 
       {/* Row 5: Working Hours Sliders */}
       <div className="mt-5 border-t border-gray-200/80 pt-4">

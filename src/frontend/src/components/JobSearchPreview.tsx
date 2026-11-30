@@ -2,6 +2,7 @@ import type { Ref } from "react";
 import { ExternalLink, Sparkles } from "lucide-react";
 import type { ApplicationStatus, Job } from "../api/types";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
+import JobDeadline from "./JobDeadline";
 import MarkdownView from "./MarkdownView";
 import SavedJobButton from "./SavedJobButton";
 import { Alert, AlertDescription } from "./ui/alert";
@@ -120,6 +121,7 @@ export default function JobSearchPreview({
             </div>
           ))}
         </dl>
+        <JobDeadline value={job.deadline} />
         {job.ai_suggested && job.suggestion_justification && (
           <p className="flex items-start gap-2 rounded-lg bg-purple-50 px-3 py-2.5 text-sm leading-relaxed wrap-anywhere text-purple-950">
             <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-purple-800" />

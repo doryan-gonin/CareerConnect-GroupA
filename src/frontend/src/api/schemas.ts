@@ -393,6 +393,7 @@ export const jobFormSchema = z
     max_hours_per_week: z.number().nonnegative().nullable(),
     salary_min: z.number().nonnegative().nullable(),
     salary_max: z.number().nonnegative().nullable(),
+    deadline: z.iso.datetime().nullable().optional(),
   })
   .superRefine((value, context) => {
     if (

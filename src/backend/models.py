@@ -5,8 +5,8 @@ from datetime import date, datetime, timezone
 from enum import Enum
 from typing import List, Optional
 
-from pydantic import EmailStr
-from sqlalchemy import JSON, Column, UniqueConstraint
+from pydantic import EmailStr, field_validator
+from sqlalchemy import JSON, Column, DateTime, UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
 # ENUMS
@@ -30,6 +30,7 @@ class JobSortBy(str, Enum):
     SALARY_MAX = "salary_max"
     SALARY_MIN = "salary_min"
     HOURS_MAX = "max_hours_per_week"
+    DEADLINE = "deadline"
     SUGGESTION = "suggestion"
 
 
@@ -174,6 +175,13 @@ class Resume(SQLModel, table=True):
     user: User | None = Relationship(back_populates="resumes")
 
 
+def as_utc(value: datetime) -> datetime:
+    """Interpret legacy naive timestamps as UTC and normalize explicit offsets."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 class Job(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     recruiter_id: int | None = Field(default=None, foreign_key="user.id", index=True)
@@ -192,7 +200,12 @@ class Job(SQLModel, table=True):
     posted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     # A timezone-aware instant at which applications close.  Existing postings
     # may leave this unset while recruiters add the deadline later.
-    deadline: datetime | None = Field(default=None, index=True)
+    deadline: datetime | None = Field(default=None, sa_type=DateTime(timezone=True), index=True)
+
+    def is_open(self, now: datetime | None = None) -> bool:
+        return self.is_active and (
+            self.deadline is None or as_utc(self.deadline) > (now or datetime.now(timezone.utc))
+        )
 
     recruiter: User | None = Relationship(back_populates="posted_jobs")
     applications: List["Application"] = Relationship(back_populates="job")
@@ -470,6 +483,11 @@ class JobResponse(SQLModel):
     ai_suggested: bool = False
     suggestion_score: float | None = None
     suggestion_justification: str | None = None
+
+    @field_validator("deadline")
+    @classmethod
+    def deadline_in_utc(cls, value: datetime | None) -> datetime | None:
+        return as_utc(value) if value is not None else None
 
 
 class JobListResponse(SQLModel):

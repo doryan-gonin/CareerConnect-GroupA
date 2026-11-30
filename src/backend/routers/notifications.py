@@ -9,11 +9,13 @@ from backend.models import (
     Notification,
     NotificationListResponse,
     NotificationResponse,
+    NotificationType,
     User,
 )
 from backend.services.notification_service import generate_deadline_reminders
 
 router = APIRouter(tags=["Notifications"])
+_DISMISSED_DEADLINE = "dismissed_job_deadline"
 
 
 @router.get("", response_model=NotificationListResponse)
@@ -30,25 +32,23 @@ def get_my_notifications(
     Retrieve notifications for the current authenticated user.
     Ordered by creation date descending.
 
-    Checking deadlines here gives deployments without a task queue a safe,
-    request-driven scheduler: every authenticated notification refresh checks
-    saved jobs before returning the list. The service is idempotent, so polling
-    or repeated logins cannot create duplicate reminders.
+    Check the candidate's bookmarks so an eligible reminder is available
+    immediately rather than waiting for the periodic sweep.
     """
-    generate_deadline_reminders(session, current_user.id)
-    session.commit()
+    if not current_user.is_recruiter and generate_deadline_reminders(session, current_user.id):
+        session.commit()
 
-    base_query = select(Notification).where(Notification.user_id == current_user.id)
+    visible = (
+        Notification.user_id == current_user.id,
+        col(Notification.reference_type).is_distinct_from(_DISMISSED_DEADLINE),
+    )
+    base_query = select(Notification).where(*visible)
 
     # Calculate total and unread counts for this user
-    total_count = session.exec(
-        select(func.count(Notification.id)).where(Notification.user_id == current_user.id)
-    ).one()
+    total_count = session.exec(select(func.count(Notification.id)).where(*visible)).one()
 
     unread_count = session.exec(
-        select(func.count(Notification.id)).where(
-            Notification.user_id == current_user.id, col(Notification.is_read).is_(False)
-        )
+        select(func.count(Notification.id)).where(*visible, col(Notification.is_read).is_(False))
     ).one()
 
     query = base_query
@@ -156,6 +156,14 @@ def delete_notification(
             detail="Not authorized to delete this notification.",
         )
 
-    session.delete(notification)
+    if (
+        notification.notification_type == NotificationType.DEADLINE_REMINDER
+        and notification.dedupe_key
+    ):
+        # Keep the key as a tombstone so neither trigger recreates a dismissed reminder.
+        notification.reference_type = _DISMISSED_DEADLINE
+        notification.is_read = True
+    else:
+        session.delete(notification)
     session.commit()
     return {"message": "Notification deleted successfully."}

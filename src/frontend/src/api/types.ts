@@ -7,6 +7,7 @@ export type JobSortBy =
   | "salary_max"
   | "salary_min"
   | "max_hours_per_week"
+  | "deadline"
   | "suggestion";
 export type JobSortOrder = "asc" | "desc";
 export type ApplicationStatus = "Applied" | "Under Review" | "Interview" | "Offered" | "Rejected";
