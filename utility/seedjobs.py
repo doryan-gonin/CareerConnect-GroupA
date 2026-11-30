@@ -5,8 +5,9 @@ Uses a fixed test login and fictional vacancies with real company names.
 Never run this script (especially --reset) against Shipyard or restored data.
 Use utility/seed_demo.py for public synthetic acceptance fixtures.
 """
-import sys
 import argparse
+import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Ensure 'src' is in sys.path so 'backend' package is discoverable
@@ -334,8 +335,18 @@ def seed_jobs(reset: bool = False):
 
         added = 0
         skipped = 0
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        deadline_offsets_days = {
+            0: 14,
+            1: 1,
+            2: 7,
+            3: 30,
+            5: 21,
+            7: 2,
+            11: 45,
+        }
 
-        for job_data in SAMPLE_JOBS:
+        for idx, job_data in enumerate(SAMPLE_JOBS):
             # Check for existing job by title and company to avoid duplicates
             existing = session.exec(
                 select(Job).where(
@@ -348,9 +359,11 @@ def seed_jobs(reset: bool = False):
                 skipped += 1
                 continue
 
+            offset_days = deadline_offsets_days.get(idx)
             new_job = Job(
                 recruiter_id=recruiter.id,
                 is_active=True,
+                deadline=(now + timedelta(days=offset_days)) if offset_days is not None else None,
                 **job_data,
             )
             session.add(new_job)
