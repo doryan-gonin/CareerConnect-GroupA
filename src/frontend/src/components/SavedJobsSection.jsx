@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getSavedJobs, unsaveJob } from '../api/savedJobs'
 import BookmarkButton from './BookmarkButton'
+import { formatDeadline, isDeadlineApproaching } from '../utils/deadline'
 
 // Lists the jobs the user has bookmarked, with the option to open or unsave each one
 function SavedJobsSection({ token, onViewJob, onBrowseJobs }) {
@@ -86,12 +87,18 @@ function SavedJobsSection({ token, onViewJob, onBrowseJobs }) {
                       Closed
                     </span>
                   )}
+                  {job.is_active && isDeadlineApproaching(job.deadline) && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                      Closing soon
+                    </span>
+                  )}
                 </div>
                 <span className="text-xs text-gray-500">
                   {job.company_name} · {job.location}
                 </span>
                 <span className="text-xs text-gray-400">
                   Saved on {new Date(savedAt).toLocaleDateString()}
+                  {job.deadline ? ` · Deadline ${formatDeadline(job.deadline)}` : ''}
                 </span>
               </div>
 

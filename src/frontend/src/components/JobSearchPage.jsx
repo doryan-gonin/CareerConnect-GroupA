@@ -6,6 +6,7 @@ import BookmarkButton from './BookmarkButton'
 import { getMyApplications } from '../api/applications'
 import { recordJobView } from '../api/jobs'
 import { getSavedJobIds, saveJob, unsaveJob } from '../api/savedJobs'
+import { formatDeadline, isDeadlineApproaching } from '../utils/deadline'
 
 function JobSearchPage({ token, onLogout, isLoggingOut, onNavigateDashboard, onViewJob, onApplyJob, isRecruiter = false }) {
     const [jobs, setJobs] = useState([])
@@ -130,6 +131,16 @@ function JobSearchPage({ token, onLogout, isLoggingOut, onNavigateDashboard, onV
                             <p>{job.company_name}</p>
                             <p>{job.job_schedule}</p>
                             <p>{job.location}</p>
+                            {job.deadline && (
+                                <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+                                    <span>Deadline: {formatDeadline(job.deadline)}</span>
+                                    {isDeadlineApproaching(job.deadline) && (
+                                        <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-700">
+                                            Closing soon
+                                        </span>
+                                    )}
+                                </p>
+                            )}
                             {statusByJobId[job.id] && (
                                 <div className="mt-2">
                                     <ApplicationStatusBadge status={statusByJobId[job.id]} />
@@ -259,6 +270,11 @@ function JobSearchPage({ token, onLogout, isLoggingOut, onNavigateDashboard, onV
                             {(selectedJob.salary_min || selectedJob.salary_max) && (
                                 <p className="text-sm text-gray-700 font-medium mt-1">
                                     Salary: ${selectedJob.salary_min?.toLocaleString() ?? '?'} - ${selectedJob.salary_max?.toLocaleString() ?? '?'}
+                                </p>
+                            )}
+                            {selectedJob.deadline && (
+                                <p className="mt-1 text-sm text-gray-700">
+                                    Deadline: <span className="font-medium">{formatDeadline(selectedJob.deadline)}</span>
                                 </p>
                             )}
                             <div className="mt-3 border-t border-gray-100 pt-3">

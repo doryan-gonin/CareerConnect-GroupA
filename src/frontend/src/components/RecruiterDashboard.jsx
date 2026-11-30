@@ -13,6 +13,7 @@ import EditJobForm from './EditJobForm'
 import ApplicationStatusBadge from './ApplicationStatusBadge'
 import ResumeViewerModal from './ResumeViewerModal'
 import MarkdownView from './MarkdownView'
+import { formatDeadline } from '../utils/deadline'
 
 
 
@@ -621,12 +622,19 @@ async function handleReopenJob(job) {
                 </p>
               </div>
 
-              <div className="col-span-2 sm:col-span-4">
+              <div className="col-span-2 sm:col-span-2">
                 <span className="text-gray-500">Salary Range:</span>
                 <p className="font-medium text-gray-900">
                   {job.salary_min != null || job.salary_max != null
                     ? `$${job.salary_min?.toLocaleString() ?? 'N/A'} – $${job.salary_max?.toLocaleString() ?? 'N/A'} CAD`
                     : 'N/A'}
+                </p>
+              </div>
+
+              <div className="col-span-2 sm:col-span-2">
+                <span className="text-gray-500">Application Deadline:</span>
+                <p className="font-medium text-gray-900">
+                  {formatDeadline(job.deadline) || 'No deadline'}
                 </p>
               </div>
             </div>
