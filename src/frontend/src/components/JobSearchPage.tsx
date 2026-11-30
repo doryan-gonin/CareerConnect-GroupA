@@ -60,13 +60,17 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
   const aiSuggestionsActive = !isRecruiter && search.aiSuggested;
   const showRegenerating = aiSuggestionsActive && isRegeneratingSuggestions;
   const { data: outcome } = useAsyncResource(loadJobs, []);
-  // A new search hides the previous response in the same render, before the request effect runs.
+  const { data: metadata, isLoading: isLoadingMetadata } = useCandidateJobMetadata(
+    token,
+    Boolean(token) && !isRecruiter,
+  );
+  // Bind cards to their request. On first load, wait for the candidate badges
+  // too so a second wave of badge rows can't move already visible results.
   const current = outcome?.token === token && outcome.search === search ? outcome : null;
-  const isLoading = !current;
-  const data = current?.jobs;
+  const isLoading = !current || (Boolean(current.jobs?.jobs.length) && isLoadingMetadata);
+  const data = isLoading ? null : current?.jobs;
   const error = current?.error;
   const hasAttemptedSearch = outcome?.token === token;
-  const { data: metadata } = useCandidateJobMetadata(token, Boolean(token) && !isRecruiter);
   const statusByJobId = metadata?.statusByJobId ?? {};
   const savedByJobId = { ...metadata?.savedByJobId, ...savedOverrides };
   const selectedJob = data?.jobs.find((job) => job.id === selectedJobId);
@@ -79,6 +83,16 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
   const focusResults = useRef(false);
   const hasResults = Boolean(data && data.total > 0);
   const total = data?.total ?? 0;
+  const showPreview = isLoading || hasResults;
+  const resultsStatus = showRegenerating
+    ? "Regenerating suggestions…"
+    : isLoading
+      ? hasAttemptedSearch && !current
+        ? "Updating jobs…"
+        : "Loading jobs…"
+      : error
+        ? ""
+        : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"} found`;
 
   useEffect(() => {
     if (selectedJobId !== null && focusPreview.current) {
@@ -179,22 +193,8 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
         isRecruiter={isRecruiter}
       />
       <div id="job-results" tabIndex={-1} className="focus-visible:focus-ring">
-        <p
-          role="status"
-          className={cn(
-            "mb-4 text-sm text-muted-foreground",
-            !showRegenerating && (!isLoading || !hasAttemptedSearch) && "sr-only",
-          )}
-        >
-          {showRegenerating
-            ? "Regenerating suggestions…"
-            : isLoading
-              ? hasAttemptedSearch
-                ? "Updating jobs…"
-                : "Loading jobs…"
-              : error
-                ? ""
-                : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"} found`}
+        <p role="status" className="sr-only">
+          {resultsStatus}
         </p>
         {aiSuggestionsActive && regenerateError && (
           <Alert variant="destructive" className="mb-3 max-w-xl">
@@ -202,18 +202,17 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
             <AlertDescription>{regenerateError}</AlertDescription>
           </Alert>
         )}
-        <div
-          className={cn(
-            "grid items-start gap-5",
-            (isLoading || hasResults) && "lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
-          )}
-        >
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <section
             aria-labelledby="job-results-heading"
             aria-busy={isLoading}
-            className={cn("min-w-0", selectedJob && "hidden lg:block")}
+            className={cn(
+              "min-w-0",
+              !showPreview && "lg:col-span-2",
+              selectedJob && "hidden lg:block",
+            )}
           >
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <div className="flex flex-wrap items-center gap-x-2">
                 <h2
                   id="job-results-heading"
@@ -244,11 +243,13 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
                   </DropdownMenu>
                 )}
               </div>
-              {hasResults && (
+              {showRegenerating || isLoading || !error ? (
                 <p aria-hidden="true" className="text-sm tabular-nums text-muted-foreground">
-                  {total.toLocaleString()} {total === 1 ? "job" : "jobs"}
+                  {isLoading || showRegenerating
+                    ? resultsStatus
+                    : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"}`}
                 </p>
-              )}
+              ) : null}
             </div>
             {saveError && !selectedJob && (
               <Alert variant="destructive" className="mb-3" role="alert">
@@ -275,12 +276,28 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
                 {[1, 2, 3].map((index) => (
                   <div
                     key={index}
-                    className="grid gap-2 rounded-xl border bg-card p-4"
+                    className={cn(
+                      "relative grid gap-2 rounded-xl border bg-card px-4 py-3.5",
+                      !isRecruiter && "pr-16",
+                    )}
                     aria-hidden="true"
                   >
-                    <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
-                    <Skeleton className="h-3.5 w-1/2 motion-reduce:animate-none" />
-                    <Skeleton className="h-3.5 w-2/3 motion-reduce:animate-none" />
+                    <div>
+                      <div className="flex h-[1.375rem] flex-col justify-center gap-1 max-[359px]:h-11">
+                        <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
+                        <Skeleton className="hidden h-4 w-1/2 motion-reduce:animate-none max-[359px]:block" />
+                      </div>
+                      <div className="mt-0.5 flex h-5 items-center">
+                        <Skeleton className="h-3.5 w-1/2 motion-reduce:animate-none" />
+                      </div>
+                    </div>
+                    <div className="flex h-4 flex-col justify-center gap-1 max-[359px]:h-9">
+                      <Skeleton className="h-3 w-2/3 motion-reduce:animate-none" />
+                      <Skeleton className="hidden h-3 w-1/3 motion-reduce:animate-none max-[359px]:block" />
+                    </div>
+                    {!isRecruiter && (
+                      <Skeleton className="absolute top-3 right-3 size-11 motion-reduce:animate-none" />
+                    )}
                   </div>
                 ))}
               </div>
@@ -406,21 +423,29 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
               />
             </div>
           ) : (
-            hasResults && (
+            showPreview && (
               <div className="sticky top-4 hidden min-h-52 items-center justify-center rounded-xl border bg-background lg:flex">
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <FileSearch aria-hidden="true" />
-                    </EmptyMedia>
-                    <EmptyTitle>Select a posting to preview</EmptyTitle>
-                    <EmptyDescription>
-                      Compare roles without leaving your search. Use{" "}
-                      <ExternalLink aria-hidden="true" className="inline size-3 align-[-0.1em]" />{" "}
-                      Expand to open the full posting.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+                {isLoading ? (
+                  <div aria-hidden="true" className="flex w-full flex-col items-center gap-3 p-6">
+                    <Skeleton className="size-8 motion-reduce:animate-none" />
+                    <Skeleton className="h-4 w-40 motion-reduce:animate-none" />
+                    <Skeleton className="h-3 w-2/3 motion-reduce:animate-none" />
+                  </div>
+                ) : (
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <FileSearch aria-hidden="true" />
+                      </EmptyMedia>
+                      <EmptyTitle>Select a posting to preview</EmptyTitle>
+                      <EmptyDescription>
+                        Compare roles without leaving your search. Use{" "}
+                        <ExternalLink aria-hidden="true" className="inline size-3 align-[-0.1em]" />{" "}
+                        Expand to open the full posting.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
               </div>
             )
           )}

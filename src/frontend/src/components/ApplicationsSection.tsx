@@ -84,12 +84,12 @@ function ApplicationsSection({ token }: { token: string }) {
         )}
 
         {isLoading ? (
-          <div className="flex flex-col gap-3 py-2" aria-label="Loading applications">
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-          </div>
+          <Empty role="status" aria-label="Loading applications" className="min-h-28 border">
+            <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
+            <Skeleton className="h-3 w-1/2 motion-reduce:animate-none" />
+          </Empty>
         ) : applications.length === 0 ? (
-          <Empty className="border">
+          <Empty className="min-h-28 border">
             <EmptyHeader>
               <EmptyTitle>
                 {statusFilter

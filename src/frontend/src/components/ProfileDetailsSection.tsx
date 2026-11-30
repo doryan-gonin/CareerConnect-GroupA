@@ -39,8 +39,36 @@ import {
 } from "./profileDetailDrafts";
 import { Button } from "./ui/button";
 import { FieldError } from "./ui/field";
+import { Skeleton } from "./ui/skeleton";
 
 type Mutation = (operation: () => Promise<unknown>, success: string) => Promise<void>;
+
+const profileDetails = {
+  links: { title: "Professional Links", itemName: "Link" },
+  languages: { title: "Languages", itemName: "Language" },
+  education: { title: "Education & Diplomas", itemName: "Education" },
+  experience: { title: "Work Experience", itemName: "Experience" },
+};
+
+export function ProfileDetailsSkeleton() {
+  return (
+    <div className="space-y-5" aria-hidden="true">
+      {Object.values(profileDetails).map(({ title, itemName }) => (
+        <section key={title} className="space-y-3 border-t pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">{title}</span>
+            <Button type="button" size="sm" variant="outline" className="invisible" disabled>
+              Add {itemName.toLowerCase()}
+            </Button>
+          </div>
+          <span className="flex h-5 items-center">
+            <Skeleton className="h-3 w-20 motion-reduce:animate-none" />
+          </span>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 type DetailListProps<T, Entry> = {
   title: string;
@@ -172,8 +200,7 @@ export default function ProfileDetailsSection({
   return (
     <div className="space-y-5">
       <DetailList
-        title="Professional Links"
-        itemName="Link"
+        {...profileDetails.links}
         label={(link) => PROFILE_LINK_LABELS[link.link_type]}
         items={profile.links}
         initialValue={{ link_type: availableLinkTypes[0] ?? "github", url: "" }}
@@ -205,8 +232,7 @@ export default function ProfileDetailsSection({
         mutate={mutate}
       />
       <DetailList
-        title="Languages"
-        itemName="Language"
+        {...profileDetails.languages}
         label={(item) => item.language}
         items={profile.languages}
         initialValue={EMPTY_PROFILE_LANGUAGE}
@@ -223,8 +249,7 @@ export default function ProfileDetailsSection({
         mutate={mutate}
       />
       <DetailList<ProfileEducationInput, ProfileEducation>
-        title="Education & Diplomas"
-        itemName="Education"
+        {...profileDetails.education}
         label={(item) => `${item.degree} at ${item.institution}`}
         items={profile.education}
         initialValue={EMPTY_PROFILE_EDUCATION}
@@ -249,8 +274,7 @@ export default function ProfileDetailsSection({
         mutate={mutate}
       />
       <DetailList<ProfileExperienceInput, ProfileExperience>
-        title="Work Experience"
-        itemName="Experience"
+        {...profileDetails.experience}
         label={(item) => `${item.job_title} at ${item.company_name}`}
         items={profile.experience}
         initialValue={EMPTY_PROFILE_EXPERIENCE}

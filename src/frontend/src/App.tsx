@@ -3,7 +3,6 @@ import {
   startTransition,
   useEffect,
   useEffectEvent,
-  useLayoutEffect,
   useRef,
   useState,
   ViewTransition,
@@ -26,6 +25,12 @@ import SavedJobsPage from "./components/SavedJobsPage";
 import { logoutUser, getCurrentUser } from "./api/auth";
 import { getApplication } from "./api/applications";
 import type { Notification, NotificationTarget } from "./api/types";
+import {
+  createRouteEntry,
+  currentRouteEntry,
+  useRouteScroll,
+  type RouteScroll,
+} from "./hooks/useRouteScroll";
 import { authStorage } from "./lib/authStorage";
 import { isAllowedAppPath, normalizePath, parseRoute } from "./routes";
 
@@ -33,8 +38,19 @@ const TOKEN_STORAGE_KEY = "accessToken";
 const SHELL_NAVIGATION = "shell-navigation";
 const shellNavigationClass = { [SHELL_NAVIGATION]: "shell-route-fade", default: "none" };
 
-function isPrimaryRoute(path: string, isRecruiter: boolean) {
-  return path === "/dashboard" || path === "/jobs" || (!isRecruiter && path === "/analytics");
+function isSignedInPage(path: string, isRecruiter: boolean) {
+  const route = parseRoute(path);
+  return Boolean(
+    route &&
+    route.kind !== "login" &&
+    route.kind !== "signup" &&
+    route.kind !== "recruiter-dashboard" &&
+    (!isRecruiter ||
+      (!path.startsWith("/interview") &&
+        path !== "/analytics" &&
+        path !== "/saved" &&
+        !path.endsWith("/apply"))),
+  );
 }
 
 function App(): ReactNode {
@@ -48,7 +64,10 @@ function App(): ReactNode {
       ? initialRawPath
       : "/dashboard",
   );
-  const [{ path: currentPath, resetScroll }, setLocation] = useState(() => {
+  const [{ path: currentPath, scroll }, setLocation] = useState<{
+    path: string;
+    scroll: RouteScroll;
+  }>(() => {
     const path = token
       ? initialRawPath !== "/recruiter/dashboard" && isAllowedAppPath(initialRawPath)
         ? initialRawPath
@@ -56,40 +75,32 @@ function App(): ReactNode {
       : initialRawPath === "/signup"
         ? "/signup"
         : "/login";
-    return { path, resetScroll: false };
+    return { path, scroll: { kind: "keep" } };
   });
   const initialUrl = useRef({ pathname: window.location.pathname, canonicalPath: currentPath });
   const mainRef = useRef<HTMLElement>(null);
+  const entry = useRef<string>("");
+  const positions = useRef(new Map<string, number>());
+  useRouteScroll(currentPath, scroll, mainRef);
   const [signupSuccessMessage, setSignupSuccessMessage] = useState("");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [notificationTarget, setNotificationTarget] = useState<NotificationTarget | null>(null);
 
-  function navigate(newPath: string, { replace = false }: { replace?: boolean } = {}): void {
-    const normalized = normalizePath(newPath);
-    const from = window.location.pathname;
-    if (from === normalized) return;
-
-    if (replace) {
-      window.history.replaceState(null, "", normalized);
-    } else {
-      window.history.pushState(null, "", normalized);
-    }
-
-    const toPrimaryRoute = isPrimaryRoute(normalized, isRecruiter);
-    const next = { path: normalized, resetScroll: !replace && toPrimaryRoute };
-    // If the outgoing page is scrolled, swap and reset together instead of fading
-    // two viewports at different scroll positions. Auth and redirects stay immediate.
-    if (
-      token &&
-      !isLoggingOut &&
-      !replace &&
-      toPrimaryRoute &&
-      isPrimaryRoute(from, isRecruiter) &&
-      window.scrollY === 0 &&
+  function canAnimateRoute() {
+    return (
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
       typeof document.startViewTransition === "function" &&
       CSS.supports(`selector(:active-view-transition-type(${SHELL_NAVIGATION}))`)
-    ) {
+    );
+  }
+
+  function updatePage(path: string, scroll: RouteScroll, animate: boolean, snapshot = true) {
+    const motion = animate && canAnimateRoute();
+    // A classic vertical scrollbar makes the browser's native snapshot
+    // overlay 15–17px wider than the client area. Fade the live main instead.
+    const native = motion && snapshot && window.innerWidth === document.documentElement.clientWidth;
+    const next = { path, scroll: { ...scroll, fadeIn: motion && !native } };
+    if (native) {
       startTransition(() => {
         addTransitionType(SHELL_NAVIGATION);
         setLocation(next);
@@ -99,22 +110,52 @@ function App(): ReactNode {
     }
   }
 
+  function navigate(
+    newPath: string,
+    { replace = false, redirect = false }: { replace?: boolean; redirect?: boolean } = {},
+  ): void {
+    const path = normalizePath(newPath);
+    const from = window.location.pathname;
+    if (from === path) return;
+
+    if (!replace && entry.current) positions.current.set(entry.current, window.scrollY);
+    if (redirect) {
+      window.history.replaceState(window.history.state, "", path);
+    } else {
+      entry.current = createRouteEntry(path, !replace);
+    }
+    const signedInDestination = isSignedInPage(path, isRecruiter);
+    const animate = Boolean(
+      token &&
+      !isLoggingOut &&
+      !redirect &&
+      signedInDestination &&
+      isSignedInPage(from, isRecruiter),
+    );
+    const scrolled = window.scrollY !== 0;
+    // Do not cross-fade two different scroll positions. Scrolled pushes keep
+    // a short incoming fade on live content, but the swap and reset are immediate.
+    const scroll: RouteScroll =
+      signedInDestination && !redirect ? { kind: "top" } : { kind: "keep" };
+    updatePage(path, scroll, animate, !scrolled);
+  }
+
   const navigateFromEffect = useEffectEvent(navigate);
 
-  // In-app navigation and popstate already update history. Only canonicalize
-  // the initial URL here so a pending transition cannot rewrite a newer entry.
+  // Only canonicalize the initial URL here; a pending route render cannot
+  // rewrite a newer history entry. Own same-document scroll restoration.
   useEffect(() => {
     const { pathname, canonicalPath } = initialUrl.current;
     if (pathname !== canonicalPath && window.location.pathname === pathname) {
-      window.history.replaceState(null, "", canonicalPath);
+      window.history.replaceState(window.history.state, "", canonicalPath);
     }
+    entry.current = currentRouteEntry();
+    const previous = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    return () => {
+      history.scrollRestoration = previous;
+    };
   }, []);
-
-  useLayoutEffect(() => {
-    if (!resetScroll || !mainRef.current) return;
-    window.scrollTo(0, 0);
-    if (document.activeElement === document.body) mainRef.current.focus({ preventScroll: true });
-  }, [currentPath, resetScroll]);
 
   useEffect(() => {
     if (!token) return;
@@ -148,7 +189,7 @@ function App(): ReactNode {
     let active = true;
     const redirect = (path: string): void => {
       queueMicrotask(() => {
-        if (active) navigateFromEffect(path, { replace: true });
+        if (active) navigateFromEffect(path, { replace: true, redirect: true });
       });
     };
 
@@ -172,24 +213,37 @@ function App(): ReactNode {
     };
   }, [token, isRecruiter, currentPath]);
 
-  useEffect(() => {
-    function handlePopState() {
-      const nextPath = normalizePath(window.location.pathname);
-      const hasToken = Boolean(authStorage.getItem(TOKEN_STORAGE_KEY));
-      const path = hasToken
-        ? isAllowedAppPath(nextPath) && nextPath !== "/login" && nextPath !== "/signup"
-          ? nextPath
-          : "/dashboard"
+  const restorePage = useEffectEvent(() => {
+    history.scrollRestoration = "manual";
+    const nextPath = normalizePath(window.location.pathname);
+    const hasToken = Boolean(authStorage.getItem(TOKEN_STORAGE_KEY));
+    const signedInDestination = hasToken && isSignedInPage(nextPath, isRecruiter);
+    const path = signedInDestination
+      ? nextPath
+      : hasToken
+        ? "/dashboard"
         : nextPath === "/signup"
           ? "/signup"
           : "/login";
-      if (window.location.pathname !== path) window.history.replaceState(null, "", path);
-      // Commit before the browser restores that history entry's scroll position.
-      flushSync(() => setLocation({ path, resetScroll: false }));
-    }
+    if (window.location.pathname !== path)
+      window.history.replaceState(window.history.state, "", path);
+    if (entry.current) positions.current.set(entry.current, window.scrollY);
+    entry.current = currentRouteEntry();
+    const top = signedInDestination ? (positions.current.get(entry.current) ?? 0) : 0;
+    const animate =
+      signedInDestination && isSignedInPage(currentPath, isRecruiter) && path !== currentPath;
+    // A restoration to a different viewport must not wait behind a native
+    // snapshot. The layout effect restores before paint when possible.
+    // A top-to-top traversal can fade its live content. Commit it synchronously
+    // like other traversals; async browser snapshots are not needed for history.
+    const fade = animate && window.scrollY === 0 && top === 0;
+    flushSync(() => updatePage(path, { kind: "restore", top }, fade, false));
+  });
 
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
+  useEffect(() => {
+    const onPopState = () => restorePage();
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   function handleSignedUp(_email?: string, _isRecruiter?: boolean): void {
@@ -253,7 +307,6 @@ function App(): ReactNode {
 
   function openApplication(jobId: number): void {
     navigate(`/jobs/${jobId}/apply`);
-    window.scrollTo(0, 0);
   }
 
   if (token) {

@@ -5,6 +5,12 @@ import { createUser, login, selectNavMenuItem } from "./helpers";
 async function observeTransitions(page) {
   await page.addInitScript(() => {
     window.routeTransitions = [];
+    window.liveRouteFades = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      if (this.id === "main-content") window.liveRouteFades.push({ keyframes, options });
+      return animate.call(this, keyframes, options);
+    };
     const start = document.startViewTransition.bind(document);
     document.startViewTransition = (options) => {
       const entry = { types: options.types };
@@ -26,26 +32,78 @@ async function observeTransitions(page) {
           entry.error = String(reason);
         },
       );
+      entry.frames = [];
+      function sample() {
+        if (entry.finished) return;
+        const main = document.querySelector("main");
+        const header = document.querySelector("header");
+        const root = document.documentElement;
+        const incoming = entry.animations?.find(
+          ({ pseudo }) => pseudo.startsWith("::view-transition-new(") && !pseudo.endsWith("(root)"),
+        );
+        const group =
+          incoming && getComputedStyle(root, incoming.pseudo.replace("-new(", "-group("));
+        if (group && group.transform !== "none") {
+          const rect = (element) => {
+            const { x, y, width } = element.getBoundingClientRect();
+            return [x, y, width];
+          };
+          entry.frames.push({
+            group: [group.transform, group.top, group.left, group.width],
+            header: rect(header),
+            main: rect(main),
+            overflow: root.scrollWidth - root.clientWidth,
+            y: scrollY,
+          });
+        }
+        requestAnimationFrame(sample);
+      }
+      requestAnimationFrame(sample);
       transition.finished.then(
         () => {
           entry.finished = true;
         },
-        () => {},
+        () => {
+          entry.finished = true;
+        },
       );
       return transition;
     };
   });
 }
 
-async function expectFade(page, count) {
+async function expectFade(page, count, { live = false } = {}) {
+  const classic = await page.evaluate(() => innerWidth > document.documentElement.clientWidth);
+  if (classic || live) {
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.routeTransitions.length + window.liveRouteFades.length),
+      )
+      .toBe(count);
+    const fade = await page.evaluate(() => window.liveRouteFades.at(-1));
+    expect(fade).toEqual({
+      keyframes: [{ opacity: 0 }, { opacity: 1 }],
+      options: { duration: 160, easing: "ease-out" },
+    });
+    return;
+  }
   await expect
     .poll(() =>
-      page.evaluate(() => window.routeTransitions.filter(({ finished }) => finished).length),
+      page.evaluate(
+        () =>
+          window.liveRouteFades.length +
+          window.routeTransitions.filter(({ finished }) => finished).length,
+      ),
     )
     .toBe(count);
   const entry = await page.evaluate(() => window.routeTransitions.at(-1));
   expect(entry.error).toBeUndefined();
   expect(entry.types).toEqual(["shell-navigation"]);
+  expect(entry.frames.length).toBeGreaterThan(1);
+  expect(
+    entry.frames.every((frame) => JSON.stringify(frame) === JSON.stringify(entry.frames[0])),
+  ).toBe(true);
+  expect(entry.frames[0]).toMatchObject({ overflow: 0, y: 0 });
   const visibleAnimations = entry.animations.filter(({ duration }) => duration > 0);
   expect(visibleAnimations).toHaveLength(2);
   expect(visibleAnimations.map(({ pseudo }) => pseudo)).toEqual(
@@ -130,14 +188,24 @@ for (const viewport of [
     await expect(page.getByRole("form", { name: "Search job postings" })).toBeVisible();
     await page.goBack();
     await expectRoute("/analytics", "Analytics");
+    await expectFade(page, 3, { live: true });
     await page.goForward();
     await expectRoute("/jobs", "Browse jobs", "Browse Jobs");
+    await expectFade(page, 4, { live: true });
+    await selectNavMenuItem(page, "Saved Jobs");
+    await expect(page.getByRole("heading", { name: "Saved jobs", exact: true })).toBeVisible();
+    await expectFade(page, 5);
+    await selectNavMenuItem(page, "Interview Prep");
+    await expect(page.getByRole("heading", { name: "Interview Prep", exact: true })).toBeVisible();
+    await expectFade(page, 6);
     await banner.getByRole("link", { name: "CareerConnect dashboard", exact: true }).click();
     await expectRoute("/dashboard", "Dashboard", "CareerConnect dashboard");
-    await expectFade(page, 3);
+    await expectFade(page, 7);
     await selectNavMenuItem(page, "Log out");
     await expect(page).toHaveURL("/login");
-    expect(await page.evaluate(() => window.routeTransitions.length)).toBe(3);
+    expect(
+      await page.evaluate(() => window.routeTransitions.length + window.liveRouteFades.length),
+    ).toBe(7);
   });
 }
 
@@ -210,7 +278,9 @@ test("history restores scroll and signed-in root resolves to dashboard", async (
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Analytics", exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(450);
-  expect(await page.evaluate(() => window.routeTransitions.length)).toBe(1);
+  expect(
+    await page.evaluate(() => window.routeTransitions.length + window.liveRouteFades.length),
+  ).toBe(2);
 });
 
 for (const fallback of ["reduced motion", "unsupported browser"]) {
@@ -231,7 +301,14 @@ for (const fallback of ["reduced motion", "unsupported browser"]) {
     await nav.getByRole("link", { name: "Browse Jobs", exact: true }).click();
     await expect(page).toHaveURL("/jobs");
     await expect(page.getByRole("heading", { name: "Browse jobs", exact: true })).toBeVisible();
-    if (fallback === "reduced motion")
+    expect(
+      await page.evaluate(() =>
+        document.getAnimations().filter((a) => a.effect?.target?.id === "main-content"),
+      ),
+    ).toEqual([]);
+    if (fallback === "reduced motion") {
       expect(await page.evaluate(() => window.routeTransitions)).toEqual([]);
+      expect(await page.evaluate(() => window.liveRouteFades)).toEqual([]);
+    }
   });
 }
