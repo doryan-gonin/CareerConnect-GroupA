@@ -85,7 +85,7 @@ def test_ai_filter_requires_authentication(client, test_jobs):
     assert response.status_code == 401
 
 
-def test_main_login_warms_suggestions_cache_and_ignores_invalid_provider_rows(
+def test_candidate_login_skips_provider_and_suggestions_generate_on_demand(
     client, test_user, test_jobs, login_headers, stub_suggestions_provider
 ):
     first, second, third = test_jobs[:3]
@@ -103,10 +103,18 @@ def test_main_login_warms_suggestions_cache_and_ignores_invalid_provider_rows(
     )
 
     headers = login_headers(test_user)
-    assert len(provider_calls) == 1
-    response = client.get("/api/jobs", params={"sort_by": "suggestion"}, headers=headers)
+    assert len(provider_calls) == 0
+
+    params = {"sort_by": "suggestion"}
+    response = client.get("/api/jobs", params=params, headers=headers)
     assert response.status_code == 200
-    assert len(provider_calls) == 1  # Reading the fresh cache never calls the provider again.
+    assert len(provider_calls) == 1
+
+    cached = client.get("/api/jobs", params=params, headers=headers)
+    assert cached.status_code == 200
+    assert len(provider_calls) == 1
+    assert cached.json() == response.json()
+
     ranked = response.json()["jobs"]
     assert ranked[0]["id"] == first.id
     assert ranked[0]["suggestion_score"] == 1.0
