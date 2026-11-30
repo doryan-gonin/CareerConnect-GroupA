@@ -1,4 +1,4 @@
-import { Check, Plus, TriangleAlert } from "lucide-react";
+import { Check, Plus, TriangleAlert, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getMyJobs,
@@ -9,6 +9,8 @@ import {
   updateApplicantStatus,
 } from "../api/jobs";
 import CreateJobForm from "./CreateJobForm";
+import ApplicantDetailsDialog from "./ApplicantDetailsDialog";
+import ProfileSection from "./ProfileSection";
 import JobDeadline from "./JobDeadline";
 import EditJobForm from "./EditJobForm";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
@@ -21,6 +23,8 @@ import type {
   Job,
   NotificationTarget,
   RecruiterApplication,
+  RecruiterJob,
+  RecruiterJobSort,
 } from "../api/types";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Badge } from "./ui/badge";
@@ -41,7 +45,9 @@ type ResumeModalState = {
 };
 
 export default function RecruiterDashboard({ token, notificationTarget = null }: Props) {
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<RecruiterJob[]>([]);
+  const [jobSort, setJobSort] = useState<RecruiterJobSort>("recent_application");
+  const [showProfile, setShowProfile] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -119,19 +125,32 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
     };
   }, [token]);
 
+  const sortedJobs = [...jobs].sort((a, b) => {
+    if (jobSort === "recent_application") {
+      const aLatest = a.latest_application_at ? Date.parse(a.latest_application_at) : -Infinity;
+      const bLatest = b.latest_application_at ? Date.parse(b.latest_application_at) : -Infinity;
+      if (aLatest !== bLatest) return bLatest - aLatest;
+    }
+    return Date.parse(b.posted_at) - Date.parse(a.posted_at) || b.id - a.id;
+  });
   const activeJobs = jobs.filter((job) => job.is_active);
   const closedJobs = jobs.filter((job) => !job.is_active);
 
   // Add a newly published job to the dashboard.
   function handleJobCreated(newJob: Job) {
-    setJobs((previous) => [newJob, ...previous]);
+    setJobs((previous) => [
+      { ...newJob, application_count: 0, latest_application_at: null },
+      ...previous,
+    ]);
     setShowCreateForm(false);
     setActionError("");
   }
 
   // Replace an edited job with the updated backend record.
   function handleJobUpdated(updatedJob: Job) {
-    setJobs((previous) => previous.map((job) => (job.id === updatedJob.id ? updatedJob : job)));
+    setJobs((previous) =>
+      previous.map((job) => (job.id === updatedJob.id ? { ...job, ...updatedJob } : job)),
+    );
 
     setEditingJobId(null);
     setActionError("");
@@ -201,7 +220,9 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
     try {
       const updatedJob = await reopenJob(token, job.id);
 
-      setJobs((previous) => previous.map((item) => (item.id === job.id ? updatedJob : item)));
+      setJobs((previous) =>
+        previous.map((item) => (item.id === job.id ? { ...item, ...updatedJob } : item)),
+      );
     } catch (err) {
       setActionError(
         `Could not reopen "${job.title}": ${err instanceof Error ? err.message : "Unknown error"}`,
@@ -235,6 +256,17 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
         if (requestId === applicantRequestId.current) {
           setApplicants(data);
+          setJobs((previous) =>
+            previous.map((job) =>
+              job.id === jobId
+                ? {
+                    ...job,
+                    application_count: data.length,
+                    latest_application_at: data[0]?.applied_at ?? null,
+                  }
+                : job,
+            ),
+          );
         }
       } catch (err) {
         if (requestId === applicantRequestId.current) {
@@ -340,6 +372,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                 ...application,
                 status: updatedApplication.status,
                 updated_at: updatedApplication.updated_at,
+                updated_by_name: updatedApplication.updated_by_name,
               }
             : application,
         ),
@@ -391,23 +424,43 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
             Create jobs, manage postings, and review applicants.
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setShowCreateForm((previous) => !previous);
-            setEditingJobId(null);
-          }}
-        >
-          {showCreateForm ? (
-            "Cancel"
-          ) : (
-            <>
-              <Plus data-icon="inline-start" aria-hidden="true" /> Create Job
-            </>
-          )}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            aria-expanded={showProfile}
+            aria-controls="recruiter-profile"
+            onClick={() => {
+              setShowProfile(!showProfile);
+              setShowCreateForm(false);
+            }}
+          >
+            <UserRound data-icon="inline-start" aria-hidden="true" /> My Profile
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setShowCreateForm((previous) => !previous);
+              setShowProfile(false);
+              setEditingJobId(null);
+            }}
+          >
+            {showCreateForm ? (
+              "Cancel"
+            ) : (
+              <>
+                <Plus data-icon="inline-start" aria-hidden="true" /> Create Job
+              </>
+            )}
+          </Button>
+        </div>
       </div>
 
+      {showProfile && (
+        <div id="recruiter-profile">
+          <ProfileSection token={token} isRecruiter />
+        </div>
+      )}
       {showCreateForm && (
         <CreateJobForm
           token={token}
@@ -427,11 +480,27 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
       {/* Job postings */}
       <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between border-b pb-2">
-          <h2 className="text-lg font-medium">My Job Postings</h2>
-          <span className="text-xs text-muted-foreground">
-            {jobs.length} {jobs.length === 1 ? "posting" : "postings"}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+          <div>
+            <h2 className="text-lg font-medium">My Job Postings</h2>
+            <span className="text-xs text-muted-foreground">
+              {jobs.length} {jobs.length === 1 ? "posting" : "postings"}
+            </span>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            Sort by
+            <select
+              value={jobSort}
+              aria-label="Sort postings"
+              onChange={(event) => {
+                setJobSort(event.target.value === "posted_at" ? "posted_at" : "recent_application");
+              }}
+              className="h-8 rounded-lg border border-input bg-control px-2.5 text-foreground focus-visible:focus-ring"
+            >
+              <option value="recent_application">Most Recent Applications</option>
+              <option value="posted_at">Newest Postings</option>
+            </select>
+          </label>
         </div>
 
         {loading && (
@@ -458,7 +527,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
         {!loading &&
           !error &&
-          jobs.map((job) => (
+          sortedJobs.map((job) => (
             <article key={job.id}>
               <Card className="p-5 sm:p-6">
                 {/* Job header */}
@@ -475,6 +544,19 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                       {job.company_name} · {job.location} · Job ID #{job.id}
                     </p>
                     <JobDeadline value={job.deadline} active={job.is_active} className="mt-2" />
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {job.application_count}{" "}
+                      {job.application_count === 1 ? "application" : "applications"}
+                      {job.latest_application_at && (
+                        <>
+                          {" "}
+                          · Latest:{" "}
+                          <time dateTime={job.latest_application_at}>
+                            {new Date(job.latest_application_at).toLocaleString()}
+                          </time>
+                        </>
+                      )}
+                    </p>
                   </div>
                 </div>
 
@@ -724,6 +806,8 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                   <option value="Rejected">Rejected</option>
                                 </select>
 
+                                <ApplicantDetailsDialog application={application} />
+
                                 {application.resume_id != null && (
                                   <button
                                     type="button"
@@ -751,6 +835,12 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                 )}
                               </div>
                             </div>
+
+                            {application.updated_by_name && (
+                              <p className="mt-2 text-xs text-muted-foreground wrap-anywhere">
+                                Updated by {application.updated_by_name}
+                              </p>
+                            )}
 
                             {/* Expanded Cover Letter */}
                             {expandedCoverLetterId === application.id && (

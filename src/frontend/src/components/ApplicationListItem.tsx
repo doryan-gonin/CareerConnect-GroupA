@@ -1,14 +1,16 @@
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
+import RecruiterProfileDialog from "./RecruiterProfileDialog";
 import type { ApplicationDetail } from "../api/types";
 import { Button } from "./ui/button";
 
 type Props = {
+  token: string;
   application: ApplicationDetail;
   isWorking: boolean;
   onWithdraw: (application: ApplicationDetail) => void;
 };
 
-export default function ApplicationListItem({ application, isWorking, onWithdraw }: Props) {
+export default function ApplicationListItem({ token, application, isWorking, onWithdraw }: Props) {
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-col gap-1">
@@ -22,6 +24,24 @@ export default function ApplicationListItem({ application, isWorking, onWithdraw
         <span className="text-xs text-muted-foreground">
           Applied on {new Date(application.applied_at).toLocaleDateString()}
         </span>
+        {application.updated_by_id != null && application.updated_by_name && (
+          <div className="text-xs text-muted-foreground">
+            <RecruiterProfileDialog
+              token={token}
+              recruiterId={application.updated_by_id}
+              label={`Updated by ${application.updated_by_name}`}
+            />
+            {(application.updated_by_title || application.updated_by_company) && (
+              <span className="wrap-anywhere">
+                {" "}
+                ·{" "}
+                {[application.updated_by_title, application.updated_by_company]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            )}
+          </div>
+        )}
       </div>
       <Button
         type="button"

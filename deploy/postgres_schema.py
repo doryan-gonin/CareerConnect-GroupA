@@ -5,7 +5,7 @@ import sys
 from os import getenv
 
 from sqlalchemy import create_mock_engine, inspect, text
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy.dialects.postgresql import INTEGER, TIMESTAMP, VARCHAR
 from sqlalchemy.sql.sqltypes import Enum
 from sqlmodel import SQLModel
 
@@ -103,6 +103,33 @@ WHERE i.indrelid = 'public.notification'::regclass AND a.attname = 'dedupe_key'
 """)
 
 
+_ATTRIBUTION_INDEX_CHECK = text("""
+SELECT EXISTS (
+    SELECT FROM pg_catalog.pg_index i
+    WHERE i.indexrelid = to_regclass('public.ix_application_updated_by_id')
+      AND i.indisvalid AND i.indisready AND i.indislive
+      AND pg_get_indexdef(i.indexrelid) IN (
+          'CREATE INDEX ix_application_updated_by_id ON application USING btree (updated_by_id)',
+          'CREATE INDEX ix_application_updated_by_id ON public.application USING btree (updated_by_id)'
+      )
+)
+""")
+
+_ATTRIBUTION_FK_CHECK = text("""
+SELECT EXISTS (
+    SELECT FROM pg_catalog.pg_constraint c
+    JOIN pg_catalog.pg_attribute source ON source.attrelid = c.conrelid
+      AND c.conkey = ARRAY[source.attnum]
+    JOIN pg_catalog.pg_attribute target ON target.attrelid = c.confrelid
+      AND c.confkey = ARRAY[target.attnum]
+    WHERE c.conrelid = 'public.application'::regclass AND c.contype = 'f'
+      AND c.confrelid = 'public."user"'::regclass AND target.attname = 'id'
+      AND source.attname = 'updated_by_id' AND c.convalidated AND NOT c.condeferrable
+      AND c.confupdtype = 'a' AND c.confdeltype = 'a' AND c.confmatchtype = 's'
+)
+""")
+
+
 class SchemaError(Exception):
     """Safe validation failure message; never carries connection parameters."""
 
@@ -153,6 +180,22 @@ def validate() -> None:
                     raise SchemaError(
                         "PostgreSQL schema requires nullable timestamptz for job.deadline"
                     )
+            recruiter_columns = {
+                "profile": ("company_name", "job_title", "location", "bio"),
+                "application": ("updated_by_id",),
+            }
+            for name in recruiter_columns.get(table.name, ()):
+                entry = columns[name]
+                actual_type = entry["type"]
+                type_ok = (
+                    isinstance(actual_type, VARCHAR) and actual_type.length is None
+                    if table.name == "profile"
+                    else isinstance(actual_type, INTEGER)
+                )
+                if not type_ok or not entry["nullable"] or entry["default"] is not None:
+                    raise SchemaError(
+                        f"PostgreSQL recruiter profile schema mismatch for {table.name}.{name}"
+                    )
             if table.name == "notification" and not columns["dedupe_key"]["nullable"]:
                 raise SchemaError("PostgreSQL schema requires nullable notification.dedupe_key")
         if not conn.execute(_DEADLINE_INDEX_CHECK).scalar_one():
@@ -160,6 +203,14 @@ def validate() -> None:
         if not conn.execute(_DEADLINE_ARBITER_CHECK).scalar_one():
             raise SchemaError(
                 "PostgreSQL schema requires a usable immediate unique index on notification.dedupe_key"
+            )
+        if not conn.execute(_ATTRIBUTION_INDEX_CHECK).scalar_one():
+            raise SchemaError(
+                "PostgreSQL schema requires a valid btree index on application.updated_by_id"
+            )
+        if not conn.execute(_ATTRIBUTION_FK_CHECK).scalar_one():
+            raise SchemaError(
+                "PostgreSQL attribution must reference user.id with a validated no-action foreign key"
             )
 
 

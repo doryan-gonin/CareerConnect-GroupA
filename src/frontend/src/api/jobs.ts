@@ -5,6 +5,7 @@ import {
   jobListResponseSchema,
   jobSchema,
   recruiterApplicationSchema,
+  recruiterJobSchema,
   savedJobSchema,
 } from "./schemas";
 import type {
@@ -17,6 +18,7 @@ import type {
   JobSortOrder,
   JobUpdate,
   RecruiterApplication,
+  RecruiterJob,
   SavedJob,
 } from "./types";
 
@@ -143,11 +145,11 @@ export function applyToJob(
   });
 }
 
-export function getMyJobs(token: string): Promise<Job[]> {
+export function getMyJobs(token: string): Promise<RecruiterJob[]> {
   return apiRequest("/api/jobs/mine", {
     token,
     fallbackError: "Failed to load recruiter jobs.",
-    schema: jobSchema.array(),
+    schema: recruiterJobSchema.array(),
   });
 }
 

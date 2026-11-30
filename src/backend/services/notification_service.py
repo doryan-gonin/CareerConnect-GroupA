@@ -61,6 +61,8 @@ def notify_status_change(
     job: Job,
     old_status: ApplicationStatus,
     new_status: ApplicationStatus,
+    *,
+    updated_by_name: str | None = None,
 ) -> Notification | None:
     """
     Generate a notification when an application status updates.
@@ -99,6 +101,9 @@ def notify_status_change(
             f"Your application status for {job_title} at {company_name} "
             f"has been updated to '{new_status.value}'."
         )
+
+    if updated_by_name:
+        message += f" Updated by {updated_by_name}."
 
     # ``updated_at`` identifies the actual transition in the API transaction.
     # The status fallback keeps direct/service retries idempotent for legacy
