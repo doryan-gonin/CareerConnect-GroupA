@@ -675,24 +675,22 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                         ? "alert"
                                         : "status"
                                     }
-                                    className={`rounded px-2 py-0.5 text-xs font-medium ${
+                                    className={`inline-flex max-w-xs items-start gap-1 rounded px-2 py-0.5 text-xs/4 font-medium ${
                                       statusFeedback[application.id].type === "error"
                                         ? "bg-destructive-surface text-destructive"
                                         : "bg-success-surface text-success"
                                     }`}
                                   >
-                                    {statusFeedback[application.id].type === "success" ? (
-                                      <Check
-                                        aria-hidden="true"
-                                        className="mr-1 inline-block size-3 align-text-bottom"
-                                      />
-                                    ) : (
-                                      <TriangleAlert
-                                        aria-hidden="true"
-                                        className="mr-1 inline-block size-3 align-text-bottom"
-                                      />
-                                    )}
-                                    {statusFeedback[application.id].message}
+                                    <span className="grid h-[1lh] shrink-0 place-items-center">
+                                      {statusFeedback[application.id].type === "success" ? (
+                                        <Check aria-hidden="true" className="size-3" />
+                                      ) : (
+                                        <TriangleAlert aria-hidden="true" className="size-3" />
+                                      )}
+                                    </span>
+                                    <span className="min-w-0 wrap-anywhere">
+                                      {statusFeedback[application.id].message}
+                                    </span>
                                   </span>
                                 )}
 

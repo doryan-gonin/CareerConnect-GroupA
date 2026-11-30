@@ -12,13 +12,17 @@ function PasswordRequirements({ password }: PasswordRequirementsProps) {
         const met = rule.test(password);
         const StatusIcon = met ? Check : Circle;
         return (
-          <li key={rule.label} className={met ? "text-success" : "text-muted-foreground"}>
-            <StatusIcon
-              aria-hidden="true"
-              className="mr-1 inline-block size-3.5 align-text-bottom"
-            />
-            <span className="sr-only">{met ? "Met: " : "Not met: "}</span>
-            {rule.label}
+          <li
+            key={rule.label}
+            className={`flex items-start gap-1 ${met ? "text-success" : "text-muted-foreground"}`}
+          >
+            <span className="grid h-[1lh] shrink-0 place-items-center">
+              <StatusIcon aria-hidden="true" className="size-3.5" />
+            </span>
+            <span>
+              <span className="sr-only">{met ? "Met: " : "Not met: "}</span>
+              {rule.label}
+            </span>
           </li>
         );
       })}
