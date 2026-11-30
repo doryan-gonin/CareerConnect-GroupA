@@ -110,7 +110,7 @@ def refresh_job_suggestions(
     current_user: Annotated[User, Depends(get_current_applicant)],
     session: Annotated[Session, Depends(get_session)],
 ):
-    """Refresh the login-time recommendation cache on demand."""
+    """Regenerate and cache recommendations for the current applicant."""
     rows = refresh_suggestions(session, current_user)
     return {"count": len(rows), "generated_at": max((row.generated_at for row in rows), default=None)}
 
