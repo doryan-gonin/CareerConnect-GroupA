@@ -24,6 +24,7 @@ const SORT_OPTIONS = [
     { label: 'Lowest Salary', sortBy: 'salary_min', sortOrder: 'asc' },
     { label: 'Most Hours', sortBy: 'max_hours_per_week', sortOrder: 'desc' },
     { label: 'Fewest Hours', sortBy: 'max_hours_per_week', sortOrder: 'asc' },
+    { label: 'Soonest Deadline', sortBy: 'deadline', sortOrder: 'asc' },
 ]
 
 function JobSearchPageNavbar({ token, onLogout, isLoggingOut = false, onJobsLoaded, onNavigateDashboard, onReset }) {

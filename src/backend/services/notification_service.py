@@ -5,7 +5,9 @@ from backend.models import (
     NotificationType,
     Application,
     Job,
+    SavedJob,
     ApplicationStatus,
+    User,
 )
 
 def create_notification(
@@ -99,5 +101,53 @@ def notify_new_application_received(
         reference_id=application.id,
         reference_type="application",
     )
+
+
+def notify_job_deadline_approaching(
+    session: Session,
+    saved_job: SavedJob,
+    job: Job,
+) -> Notification:
+    """
+    Generate a notification for a user who saved a job whose deadline is approaching.
+    Marks `saved_job.deadline_notified_for` so duplicate reminders are not sent for
+    the same deadline.
+    """
+    deadline = job.deadline
+    if deadline is not None:
+        deadline_utc = (
+            deadline.replace(tzinfo=timezone.utc)
+            if deadline.tzinfo is None
+            else deadline.astimezone(timezone.utc)
+        )
+        deadline_text = deadline_utc.strftime("%Y-%m-%d %H:%M UTC")
+        message = (
+            f"Your saved job '{job.title}' at {job.company_name} has an application "
+            f"deadline on {deadline_text}."
+        )
+    else:
+        message = (
+            f"Your saved job '{job.title}' at {job.company_name} is approaching its "
+            "application deadline."
+        )
+
+    notification = create_notification(
+        session=session,
+        user_id=saved_job.user_id,
+        title=f"Deadline Approaching: {job.title}",
+        message=message,
+        notification_type=NotificationType.DEADLINE_APPROACHING,
+        reference_id=job.id,
+        reference_type="job",
+    )
+    saved_job.deadline_notified_for = (
+        deadline.replace(tzinfo=timezone.utc)
+        if deadline is not None and deadline.tzinfo is None
+        else deadline.astimezone(timezone.utc)
+        if deadline is not None
+        else None
+    )
+    session.add(saved_job)
+    return notification
 
 
