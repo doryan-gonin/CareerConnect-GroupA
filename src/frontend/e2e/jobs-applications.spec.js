@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, createJob, createResume, createUser, json, login } from "./helpers";
+import { API, createJob, createResume, createUser, json, login, openNavMenu } from "./helpers";
 
 test("candidate searches, opens posting, submits resume and sees duplicate protection", async ({
   page,
@@ -29,7 +29,7 @@ test("candidate searches, opens posting, submits resume and sees duplicate prote
   expect(applications[0].job_id).toBe(job.id);
   await page.getByRole("button", { name: /Back to Posting/ }).click();
   await expect(page.getByRole("button", { name: /Already Applied/i })).toBeDisabled();
-  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("link", { name: "CareerConnect dashboard", exact: true }).click();
   await expect(page.getByText(job.title, { exact: true })).toBeVisible();
 });
 
@@ -49,9 +49,12 @@ test("posting and application navigation fits a phone without clipping actions",
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     const header = page.getByRole("banner");
     await expect(header.getByRole("link", { name: "Browse Jobs" })).toBeInViewport();
-    await expect(header.getByRole("link", { name: "Dashboard" })).toBeInViewport();
-    await expect(header.getByRole("button", { name: "Log out" })).toBeInViewport();
+    await expect(header.getByRole("link", { name: "CareerConnect dashboard" })).toBeInViewport();
+    await expect(header.getByRole("button", { name: "Menu", exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const menu = await openNavMenu(page);
+    await expect(menu.getByRole("menuitem", { name: "Log out", exact: true })).toBeInViewport();
+    await page.keyboard.press("Escape");
   }
 });
 

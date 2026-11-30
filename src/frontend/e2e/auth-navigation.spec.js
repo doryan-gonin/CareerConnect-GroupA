@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { createUser, login, PASSWORD } from "./helpers";
+import { createUser, login, openNavMenu, PASSWORD, selectNavMenuItem } from "./helpers";
 
 test("signup validates confirmation, creates an account, logs in and logs out", async ({
   page,
@@ -17,7 +17,7 @@ test("signup validates confirmation, creates an account, logs in and logs out", 
   await expect(page.getByText("Account created! You can now log in.")).toBeVisible();
   await login(page, { email });
   await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await selectNavMenuItem(page, "Log out");
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
@@ -38,9 +38,9 @@ test("candidate navigation supports interview, analytics and browser back", asyn
   request,
 }) => {
   await login(page, await createUser(request));
-  await page.getByRole("link", { name: "Interview Prep", exact: true }).click();
+  await selectNavMenuItem(page, "Interview Prep");
   await expect(page.getByRole("heading", { name: "Interview Prep", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("link", { name: "CareerConnect dashboard", exact: true }).click();
   await page.getByRole("button", { name: "View analytics", exact: true }).click();
   await expect(page).toHaveURL(/\/analytics$/);
   await page.goBack();
@@ -49,7 +49,10 @@ test("candidate navigation supports interview, analytics and browser back", asyn
 
 test("recruiters cannot open candidate-only routes", async ({ page, request }) => {
   await login(page, await createUser(request, true));
-  await expect(page.getByRole("link", { name: "Interview Prep" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Analytics", exact: true })).toHaveCount(0);
+  const menu = await openNavMenu(page);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Log out"]);
+  await page.keyboard.press("Escape");
   await page.goto("/interview");
   await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto("/analytics");

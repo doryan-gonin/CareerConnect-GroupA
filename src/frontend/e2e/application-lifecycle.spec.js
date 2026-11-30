@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createApplication, createJob, createUser, login } from "./helpers";
+import { createApplication, createJob, createUser, login, selectNavMenuItem } from "./helpers";
 
 const notificationBell = (page) =>
   page.getByRole("button", { name: /^Notifications(?: \(\d+ unread\))?$/ });
@@ -44,7 +44,7 @@ test("recruiter status changes are visible to the candidate and trigger an inter
         await page.getByRole("button", { name: `Interview Invitation: ${job.title}` }).click();
         await expect(page.getByRole("heading", { name: job.title, exact: true })).toBeVisible();
         await expect(page.getByText("Interview", { exact: true })).toBeVisible();
-        await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+        await page.getByRole("link", { name: "CareerConnect dashboard", exact: true }).click();
       }
     }
   } finally {
@@ -72,7 +72,7 @@ test("saving a job with an upcoming deadline creates one reminder that opens the
   // The bookmark label updates optimistically; it is enabled again after persistence.
   await expect(card.getByRole("button", { name: "Remove saved job", exact: true })).toBeEnabled();
 
-  await page.getByRole("link", { name: "Saved Jobs", exact: true }).click();
+  await selectNavMenuItem(page, "Saved Jobs");
   const saved = page.getByTestId("saved-job-item").filter({ hasText: job.title });
   await expect(saved.locator("time")).toHaveAttribute(
     "datetime",

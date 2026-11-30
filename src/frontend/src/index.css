@@ -157,6 +157,57 @@ body {
   --chart-5: oklch(0.269 0 0);
 }
 
+/* Keep the native scrollbar across route lengths without reserving an inset
+   when browsers hide it or a modal locks document scrolling. */
+html:has(.app-shell) {
+  overflow-y: scroll;
+}
+
+/* Keep the shell live while React cross-fades main. No geometry animation. */
+html:active-view-transition-type(shell-navigation)::view-transition {
+  pointer-events: none;
+}
+
+html:active-view-transition-type(shell-navigation)::view-transition-old(root) {
+  display: none;
+}
+
+html:active-view-transition-type(shell-navigation)::view-transition-group(root),
+html:active-view-transition-type(shell-navigation)::view-transition-new(root),
+::view-transition-group(.shell-route-fade) {
+  animation: none;
+}
+
+::view-transition-old(.shell-route-fade),
+::view-transition-new(.shell-route-fade) {
+  object-fit: none;
+  object-position: left top;
+}
+
+::view-transition-old(.shell-route-fade) {
+  animation: shell-route-fade 160ms ease-out both reverse;
+}
+
+::view-transition-new(.shell-route-fade) {
+  animation: shell-route-fade 160ms ease-in both;
+}
+
+@keyframes shell-route-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(.shell-route-fade),
+  ::view-transition-new(.shell-route-fade) {
+    animation-duration: 0s;
+  }
+}
+
 /* Slots opt in so nested controls and portaled overlays keep their focus contract. */
 @utility focus-ring {
   outline: 2px solid;
