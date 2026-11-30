@@ -1,118 +1,138 @@
-import { ArrowLeft, Send } from "lucide-react";
+import { ArrowLeft, CircleAlert, CircleCheck, FileUp, Send } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ChangeEvent, FormEvent, MouseEvent } from "react";
 import { getMyApplications } from "../api/applications";
 import { getCurrentUser } from "../api/auth";
-import { useEffect, useRef, useState } from "react";
 import { getProfile, getResumes, updateProfile, uploadResume } from "../api/profiles";
 import { applicationFormSchema } from "../api/schemas";
 import type { ApplicationSubmission, Job, Profile, Resume, User } from "../api/types";
-import type { ChangeEvent, FormEvent } from "react";
 import ApplicationProfileDetails from "./ApplicationProfileDetails";
 import { createApplicationProfileDraft } from "./profileDetailDrafts";
 import type { ApplicationProfileDraft } from "./profileDetailDrafts";
-import { Alert, AlertDescription } from "./ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Button } from "./ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "./ui/field";
+import { Card, CardContent, CardDescription, CardHeader } from "./ui/card";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
-import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
-import { Skeleton } from "./ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select";
+import { Spinner } from "./ui/spinner";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const MAX_RESUMES = 5;
 
 type ApplicationFormProps = {
   token: string;
-  job?: Job | null;
+  job: Job;
   onBack: () => void;
-  onSubmitApplication?: (input: ApplicationSubmission) => Promise<unknown> | unknown;
+  onViewApplications?: () => void;
+  onSubmitApplication: (input: ApplicationSubmission) => Promise<unknown>;
 };
 
-function ApplicationForm({ token, job, onBack, onSubmitApplication }: ApplicationFormProps) {
-  const [resumes, setResumes] = useState<Resume[]>([]);
+type ResumeList = { status: "loading" | "failed" | "ready"; items: Resume[] };
+type UploadState = { status: "idle" | "uploading" | "uploaded" | "failed"; message: string };
+type SubmissionState =
+  | { status: "idle" | "submitting" | "submitted" }
+  | { status: "failed"; message: string };
+
+function parseApplication(resumeId: string, draft: ApplicationProfileDraft | null) {
+  return applicationFormSchema.safeParse({
+    resumeId: Number(resumeId),
+    coverLetter: null,
+    ...(draft && {
+      links: draft.links.map((row) => row.value),
+      languages: draft.languages.map((row) => row.value),
+      education: draft.education.map((row) => row.value),
+      experience: draft.experience.map((row) => row.value),
+    }),
+  });
+}
+
+function ApplicationForm({
+  token,
+  job,
+  onBack,
+  onViewApplications,
+  onSubmitApplication,
+}: ApplicationFormProps) {
+  const [resumes, setResumes] = useState<ResumeList>({ status: "loading", items: [] });
+  const [resumeRetry, setResumeRetry] = useState(0);
+  const [selectedResumeId, setSelectedResumeId] = useState("");
+  const [upload, setUpload] = useState<UploadState>({ status: "idle", message: "" });
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileDraft, setProfileDraft] = useState<ApplicationProfileDraft | null>(null);
-  const [profileLoading, setProfileLoading] = useState(() => Boolean(token));
-  const [selectedResumeId, setSelectedResumeId] = useState("");
+  const [profileLoading, setProfileLoading] = useState(true);
   const [nameEdit, setNameEdit] = useState<string | null>(null);
-  const [uploadNotice, setUploadNotice] = useState("");
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [resumeMode, setResumeMode] = useState<"existing" | "new">("existing");
-  const [isLoading, setIsLoading] = useState(true);
-  const [isUploading, setIsUploading] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [account, setAccount] = useState<User | null>(null);
-  const [accountLoading, setAccountLoading] = useState(() => Boolean(token));
-  const [alreadyApplied, setAlreadyApplied] = useState(false);
-  const [checkingApplication, setCheckingApplication] = useState(() => Boolean(token && job?.id));
+  const [accountLoading, setAccountLoading] = useState(true);
+  const [applicationCheck, setApplicationCheck] = useState<"checking" | "applied" | "new">(
+    "checking",
+  );
+  const [submission, setSubmission] = useState<SubmissionState>({ status: "idle" });
+  const [validationAttempts, setValidationAttempts] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const resumeSelectRef = useRef<HTMLButtonElement>(null);
+  const resumeRetryRef = useRef<HTMLButtonElement>(null);
+  const confirmationRef = useRef<HTMLHeadingElement>(null);
+  const submitErrorRef = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
+  const uploading = useRef(false);
 
+  const isSubmitting = submission.status === "submitting";
+  const isUploading = upload.status === "uploading";
+  const submitted = submission.status === "submitted";
+  const alreadyApplied = applicationCheck === "applied";
   const profileName = [profile?.first_name, profile?.last_name].filter(Boolean).join(" ");
+  const validation =
+    validationAttempts > 0 ? parseApplication(selectedResumeId, profileDraft) : undefined;
+  const resumeOptions = resumes.items.map((resume) => ({
+    value: String(resume.id),
+    label: `${resume.file_name}${resume.is_default ? " (Default)" : ""}`,
+  }));
+  const hasResume = resumeOptions.some((option) => option.value === selectedResumeId);
+  const canUpload = resumes.status === "ready" && resumes.items.length < MAX_RESUMES;
 
   useEffect(() => {
     let active = true;
-
-    async function loadResumes() {
-      setIsLoading(true);
-
-      try {
-        const data = await getResumes(token);
-
-        if (active) {
-          setResumes(data);
-
-          const defaultResume = data.find((resume) => resume.is_default);
-
-          setSelectedResumeId(String(defaultResume?.id ?? data[0]?.id ?? ""));
-        }
-      } catch (err: unknown) {
-        if (active) setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    }
-
-    if (token) loadResumes();
-
+    getResumes(token).then(
+      (data) => {
+        if (!active) return;
+        setResumes({ status: "ready", items: data });
+        const preferred = data.find((resume) => resume.is_default) ?? data[0];
+        setSelectedResumeId(String(preferred?.id ?? ""));
+      },
+      () => {
+        if (active) setResumes({ status: "failed", items: [] });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, resumeRetry]);
 
   useEffect(() => {
     let active = true;
-
-    async function loadProfile() {
-      setProfileLoading(true);
-      setProfileDraft(null);
-
-      try {
-        const data = await getProfile(token);
-
-        if (active) {
-          setProfile(data);
-          setProfileDraft(createApplicationProfileDraft(data));
-        }
-      } catch (err: unknown) {
-        if (active) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        if (active) {
-          setProfileLoading(false);
-        }
-      }
-    }
-
-    if (token) {
-      loadProfile();
-    } else {
-      queueMicrotask(() => {
+    getProfile(token)
+      .then((data) => {
+        if (!active) return;
+        setProfile(data);
+        setProfileDraft(createApplicationProfileDraft(data));
+      })
+      .catch(() => {
+        /* A missing profile snapshot is still supported by the application API. */
+      })
+      .finally(() => {
         if (active) setProfileLoading(false);
       });
-    }
-
     return () => {
       active = false;
     };
@@ -120,35 +140,16 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
 
   useEffect(() => {
     let active = true;
-
-    async function loadAccount() {
-      setAccountLoading(true);
-
-      try {
-        const data = await getCurrentUser(token);
-
-        if (active) {
-          setAccount(data);
-        }
-      } catch (err: unknown) {
-        if (active) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        if (active) {
-          setAccountLoading(false);
-        }
-      }
-    }
-
-    if (token) {
-      loadAccount();
-    } else {
-      queueMicrotask(() => {
+    getCurrentUser(token)
+      .then((data) => {
+        if (active) setAccount(data);
+      })
+      .catch(() => {
+        /* The unavailable email is shown in the read-only account field. */
+      })
+      .finally(() => {
         if (active) setAccountLoading(false);
       });
-    }
-
     return () => {
       active = false;
     };
@@ -156,131 +157,121 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
 
   useEffect(() => {
     let active = true;
-
-    async function checkExistingApplication() {
-      setCheckingApplication(true);
-      setAlreadyApplied(false);
-
-      try {
-        const applications = await getMyApplications(token);
-
+    getMyApplications(token)
+      .then((applications) => {
         if (active) {
-          const exists = applications.some((application) => application.job_id === job?.id);
-
-          setAlreadyApplied(exists);
+          setApplicationCheck(
+            applications.some((application) => application.job_id === job.id) ? "applied" : "new",
+          );
         }
-      } catch (err: unknown) {
-        if (active) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        if (active) {
-          setCheckingApplication(false);
-        }
-      }
-    }
-
-    if (token && job?.id) {
-      checkExistingApplication();
-    } else {
-      queueMicrotask(() => {
-        if (active) setCheckingApplication(false);
+      })
+      .catch(() => {
+        // A failed check must not block applying: the server still rejects duplicates.
+        if (active) setApplicationCheck("new");
       });
-    }
-
     return () => {
       active = false;
     };
-  }, [token, job?.id]);
+  }, [token, job.id]);
+
+  useLayoutEffect(() => {
+    if (validationAttempts > 0) {
+      formRef.current
+        ?.querySelector<HTMLElement>('[data-application-profile] [aria-invalid="true"]')
+        ?.focus();
+    }
+  }, [validationAttempts]);
+
+  useLayoutEffect(() => {
+    if (submission.status === "submitted") confirmationRef.current?.focus();
+    if (submission.status === "failed") submitErrorRef.current?.focus();
+  }, [submission]);
+
+  useLayoutEffect(() => {
+    if (
+      (upload.status === "uploaded" || upload.status === "failed") &&
+      document.activeElement === document.body
+    ) {
+      const target = uploadButtonRef.current?.disabled
+        ? resumeSelectRef.current
+        : uploadButtonRef.current;
+      target?.focus();
+    }
+  }, [upload]);
+
+  useLayoutEffect(() => {
+    if (resumeRetry === 0 || document.activeElement !== document.body) return;
+    if (resumes.status === "failed") resumeRetryRef.current?.focus();
+    if (resumes.status === "ready") (resumeSelectRef.current ?? uploadButtonRef.current)?.focus();
+  }, [resumes.status, resumeRetry]);
+
+  function refreshResumes() {
+    setUpload({ status: "idle", message: "" });
+    setResumes({ status: "loading", items: [] });
+    setResumeRetry((count) => count + 1);
+  }
 
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    setError("");
-    setUploadNotice("");
-
     const input = event.target;
     const file = input.files?.[0];
     input.value = "";
-
-    if (!file) return;
+    if (!file || !canUpload || submitting.current || uploading.current) return;
 
     if (
       !file.name.toLowerCase().endsWith(".pdf") ||
       (file.type && file.type !== "application/pdf")
     ) {
-      setError("Only PDF files are allowed.");
+      setUpload({ status: "failed", message: "Choose a PDF file." });
       return;
     }
-
     if (file.size > MAX_FILE_SIZE) {
-      setError("Resume must be under 5 MB.");
+      setUpload({ status: "failed", message: "Choose a PDF that is 5 MB or smaller." });
       return;
     }
 
-    setIsUploading(true);
-
+    uploading.current = true;
+    setUpload({ status: "uploading", message: "Uploading resume…" });
     try {
       const uploaded = await uploadResume(token, file, false);
-      setResumes(await getResumes(token));
+      // If the refresh fails, the upload still succeeded and returned a usable resume.
+      const items = await getResumes(token).catch(() => [...resumes.items, uploaded]);
+      setResumes({ status: "ready", items });
       setSelectedResumeId(String(uploaded.id));
-      setResumeMode("existing");
-      setUploadNotice(`"${file.name}" was uploaded and selected for this application.`);
+      setUpload({
+        status: "uploaded",
+        message: `“${uploaded.file_name}” was uploaded and selected.`,
+      });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : "Choose a file and try again.";
+      setUpload({ status: "failed", message: `Resume not uploaded. ${message}` });
     } finally {
-      setIsUploading(false);
+      uploading.current = false;
     }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      alreadyApplied ||
-      checkingApplication ||
+      applicationCheck !== "new" ||
+      submission.status === "submitted" ||
       profileLoading ||
-      isSubmitting ||
-      isUploading ||
-      isLoading ||
-      resumeMode === "new"
-    ) {
+      !hasResume ||
+      resumes.status !== "ready" ||
+      submitting.current ||
+      uploading.current
+    )
+      return;
+
+    const parsed = parseApplication(selectedResumeId, profileDraft);
+    if (!parsed.success) {
+      setSubmission({ status: "idle" });
+      setValidationAttempts((attempts) => attempts + 1);
       return;
     }
 
-    if (!job?.id) {
-      setError("Please select a valid job posting.");
-      return;
-    }
-
-    if (!selectedResumeId) {
-      setError("Please select a resume before applying.");
-      return;
-    }
-
-    if (typeof onSubmitApplication !== "function") {
-      setError("Application submission is not connected yet.");
-      return;
-    }
-
-    const parsedApplication = applicationFormSchema.safeParse({
-      resumeId: Number(selectedResumeId),
-      coverLetter: null,
-      ...(profileDraft && {
-        links: profileDraft.links.map((row) => row.value),
-        languages: profileDraft.languages.map((row) => row.value),
-        education: profileDraft.education.map((row) => row.value),
-        experience: profileDraft.experience.map((row) => row.value),
-      }),
-    });
-    if (!parsedApplication.success) {
-      setError(
-        parsedApplication.error.issues[0]?.message ?? "Please check the application details.",
-      );
-      return;
-    }
-
-    setIsSubmitting(true);
-    setError("");
-    setSuccess("");
-
+    submitting.current = true;
+    setValidationAttempts(0);
+    setSubmission({ status: "submitting" });
     try {
       const fullName = (nameEdit ?? profileName).trim();
       if (fullName && fullName !== profileName) {
@@ -288,22 +279,41 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
         await updateProfile(token, { firstName, lastName: rest.join(" ") });
       }
 
-      const { resumeId, coverLetter, ...snapshot } = parsedApplication.data;
+      const { resumeId, coverLetter, ...snapshot } = parsed.data;
       await onSubmitApplication({
         job_id: job.id,
         resume_id: resumeId,
         cover_letter: coverLetter,
         ...snapshot,
       });
-
-      setSuccess("Your application was submitted successfully!");
-      setAlreadyApplied(true);
+      setSubmission({ status: "submitted" });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Application submission failed.");
+      setSubmission({
+        status: "failed",
+        message: err instanceof Error ? err.message : "The server did not accept the application.",
+      });
     } finally {
-      setIsSubmitting(false);
+      submitting.current = false;
     }
   }
+
+  function openApplications(event: MouseEvent<HTMLAnchorElement>) {
+    if (
+      !onViewApplications ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    onViewApplications();
+  }
+
+  const submitDisabled =
+    profileLoading || isSubmitting || isUploading || resumes.status !== "ready" || !hasResume;
+  const uploadError = upload.status === "failed";
 
   return (
     <Card className="mx-auto max-w-3xl">
@@ -311,197 +321,291 @@ function ApplicationForm({ token, job, onBack, onSubmitApplication }: Applicatio
         <Button type="button" variant="ghost" onClick={onBack} className="mb-1 w-fit">
           <ArrowLeft data-icon="inline-start" aria-hidden="true" /> Back to Posting
         </Button>
-        <CardTitle className="text-2xl">
-          {checkingApplication
-            ? "Application Details"
-            : success
-              ? "Application Submitted"
-              : alreadyApplied
-                ? "Already Applied"
-                : "Submit Your Application"}
-        </CardTitle>
+        <h1
+          ref={confirmationRef}
+          tabIndex={-1}
+          className="scroll-mt-4 text-2xl font-semibold tracking-tight"
+        >
+          {submitted
+            ? "Application Submitted"
+            : alreadyApplied
+              ? "Already Applied"
+              : "Submit Your Application"}
+        </h1>
+        {applicationCheck === "new" && !submitted && (
+          <CardDescription>
+            Check your information, attach a resume, then submit your application.
+          </CardDescription>
+        )}
       </CardHeader>
 
       <CardContent>
-        {job && (
-          <div className="grid gap-0.5 rounded-lg bg-secondary px-4 py-3 text-secondary-foreground">
-            <h2 className="text-base font-semibold wrap-anywhere">{job.title}</h2>
-            <p className="text-sm wrap-anywhere">
-              {[job.company_name, job.location].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-        )}
+        <div className="grid gap-0.5 rounded-lg bg-secondary px-4 py-3 text-secondary-foreground">
+          <p className="text-base font-semibold wrap-anywhere">{job.title}</p>
+          <p className="text-sm wrap-anywhere">
+            {[job.company_name, job.location].filter(Boolean).join(" · ")}
+          </p>
+        </div>
 
-        {error && (
-          <Alert className="mt-4" variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+        {applicationCheck === "checking" ? (
+          <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+            <Spinner aria-hidden="true" /> Checking application status…
+          </p>
+        ) : submitted || alreadyApplied ? (
+          <Alert className="mt-4" role="status">
+            <CircleCheck aria-hidden="true" />
+            <AlertDescription>
+              <p>
+                {submitted
+                  ? "Your application was submitted successfully!"
+                  : "You have already submitted an application for this job."}
+              </p>
+              <p>
+                Track its status in{" "}
+                <a href="/dashboard" onClick={openApplications}>
+                  My Applications
+                </a>{" "}
+                on your dashboard.
+              </p>
+            </AlertDescription>
           </Alert>
-        )}
+        ) : (
+          <form
+            ref={formRef}
+            noValidate
+            onSubmit={handleSubmit}
+            className="mt-6 flex flex-col gap-6"
+          >
+            <section aria-labelledby="applicant-information">
+              <h2 id="applicant-information" className="mb-3 text-lg font-medium">
+                1. Check Your Information
+              </h2>
+              <FieldGroup>
+                <Field data-disabled={profileLoading || isSubmitting}>
+                  <FieldLabel htmlFor="applicant-name">Full Name</FieldLabel>
+                  <Input
+                    id="applicant-name"
+                    name="name"
+                    autoComplete="name"
+                    value={nameEdit ?? profileName}
+                    onChange={(event) => setNameEdit(event.target.value)}
+                    aria-describedby="applicant-name-help"
+                    placeholder={profileLoading ? "Loading name…" : "Your full name"}
+                    disabled={profileLoading || isSubmitting}
+                  />
+                  <FieldDescription id="applicant-name-help">
+                    If you change your name here, it will also be saved to your profile.
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="applicant-email">Email Address</FieldLabel>
+                  <Input
+                    id="applicant-email"
+                    name="email"
+                    autoComplete="email"
+                    type="email"
+                    value={account?.email_address ?? ""}
+                    aria-describedby="applicant-email-help"
+                    placeholder={accountLoading ? "Loading email…" : "Email unavailable"}
+                    readOnly
+                  />
+                  <FieldDescription id="applicant-email-help">
+                    This is the email on your account.
+                  </FieldDescription>
+                </Field>
+              </FieldGroup>
+            </section>
 
-        {success && (
-          <Alert className="mt-4">
-            <AlertDescription>{success}</AlertDescription>
-          </Alert>
-        )}
-
-        <form noValidate onSubmit={handleSubmit} className="mt-6 flex flex-col gap-6">
-          <section aria-labelledby="applicant-information">
-            <h2 id="applicant-information" className="mb-3 text-lg font-medium">
-              Applicant Information
-            </h2>
-
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="applicant-name">Full Name</FieldLabel>
-                <Input
-                  id="applicant-name"
-                  type="text"
-                  value={nameEdit ?? profileName}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => setNameEdit(e.target.value)}
-                  placeholder={profileLoading ? "Loading..." : "Your full name"}
-                  disabled={profileLoading || alreadyApplied}
-                />
-                <FieldDescription>
-                  Changes are saved to your profile when you apply.
-                </FieldDescription>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="applicant-email">Email Address</FieldLabel>
-                <Input
-                  id="applicant-email"
-                  type="email"
-                  value={account?.email_address ?? ""}
-                  placeholder={accountLoading ? "Loading email..." : "Email unavailable"}
-                  readOnly
-                />
-                <FieldDescription>This is the email on your account.</FieldDescription>
-              </Field>
-            </FieldGroup>
-          </section>
-          {!alreadyApplied && !checkingApplication && (
-            <div>
-              <h2 className="mb-3 text-lg font-medium">Choose Your Resume</h2>
-
-              <RadioGroup
-                value={resumeMode}
-                onValueChange={(value) => setResumeMode(value === "new" ? "new" : "existing")}
-                aria-label="Resume source"
-                className="mb-3"
-              >
-                <label className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem value="existing" />
-                  Use an existing resume
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <RadioGroupItem value="new" />
-                  Upload a new resume
-                </label>
-              </RadioGroup>
-
-              {resumeMode === "existing" ? (
-                <div>
-                  {isLoading ? (
-                    <p>Loading resumes...</p>
-                  ) : resumes.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
-                      No resumes available. Upload one to continue.
+            <section aria-labelledby="applicant-resume" className="flex flex-col gap-3">
+              <h2 id="applicant-resume" className="text-lg font-medium">
+                2. Attach a Resume
+              </h2>
+              <FieldGroup className="gap-3">
+                <Field data-disabled={resumes.status !== "ready" || isSubmitting || isUploading}>
+                  <FieldLabel
+                    id="application-resume-label"
+                    htmlFor={resumeOptions.length ? "application-resume" : undefined}
+                  >
+                    Resume (required)
+                  </FieldLabel>
+                  {resumes.status === "loading" ? (
+                    <p
+                      role="status"
+                      className="flex items-center gap-2 text-sm text-muted-foreground"
+                    >
+                      <Spinner aria-hidden="true" /> Loading resumes…
                     </p>
+                  ) : resumes.status === "failed" ? (
+                    <Alert variant="destructive">
+                      <CircleAlert aria-hidden="true" />
+                      <AlertDescription>
+                        Couldn’t load your resumes. Try loading them again before submitting.
+                      </AlertDescription>
+                    </Alert>
+                  ) : !resumeOptions.length ? (
+                    <Empty className="items-start gap-0 border p-3 text-left">
+                      <EmptyHeader className="items-start gap-1">
+                        <EmptyTitle>No resume on your profile</EmptyTitle>
+                        <EmptyDescription>Upload a PDF to continue.</EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
                   ) : (
                     <Select
                       value={selectedResumeId}
-                      onValueChange={(value) => setSelectedResumeId(String(value ?? ""))}
+                      items={resumeOptions}
+                      required
+                      disabled={isSubmitting || isUploading}
+                      onValueChange={(value) => {
+                        setSelectedResumeId(value ?? "");
+                        setUpload({ status: "idle", message: "" });
+                      }}
                     >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Select a resume" />
+                      <SelectTrigger
+                        ref={resumeSelectRef}
+                        id="application-resume"
+                        aria-labelledby="application-resume-label"
+                        className="w-full min-w-0 [&_[data-slot=select-value]]:min-w-0"
+                      >
+                        <SelectValue placeholder="Select a resume">
+                          {(value) => (
+                            <span className="truncate">
+                              {resumeOptions.find((option) => option.value === value)?.label ??
+                                "Select a resume"}
+                            </span>
+                          )}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {resumes.map((resume) => (
-                          <SelectItem key={resume.id} value={String(resume.id)}>
-                            {resume.file_name}
-                            {resume.is_default ? " (Default)" : ""}
-                          </SelectItem>
-                        ))}
+                        <SelectGroup>
+                          {resumeOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              <span className="truncate">{option.label}</span>
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
                       </SelectContent>
                     </Select>
                   )}
-                  {uploadNotice && (
-                    <p role="status" className="mt-2 text-sm text-muted-foreground">
-                      {uploadNotice}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".pdf,application/pdf"
-                    onChange={handleFileChange}
-                    aria-label="Resume PDF file"
-                    className="hidden"
-                  />
-
+                </Field>
+                {resumes.status === "failed" ? (
                   <Button
+                    ref={resumeRetryRef}
                     type="button"
                     variant="outline"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploading || resumes.length >= MAX_RESUMES}
+                    className="self-start"
+                    onClick={refreshResumes}
                   >
-                    {isUploading ? "Uploading..." : "Upload Resume"}
+                    Retry Loading Resumes
                   </Button>
+                ) : (
+                  resumes.status === "ready" && (
+                    <Field
+                      data-invalid={uploadError}
+                      data-disabled={isSubmitting || isUploading || !canUpload}
+                    >
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".pdf,application/pdf"
+                        onChange={handleFileChange}
+                        className="hidden"
+                      />
+                      <div>
+                        <Button
+                          ref={uploadButtonRef}
+                          type="button"
+                          variant="outline"
+                          aria-describedby={
+                            uploadError
+                              ? "resume-upload-help resume-upload-error"
+                              : "resume-upload-help"
+                          }
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={isUploading || isSubmitting || !canUpload}
+                          className="min-h-11"
+                        >
+                          {isUploading ? (
+                            <Spinner data-icon="inline-start" aria-hidden="true" />
+                          ) : (
+                            <FileUp data-icon="inline-start" aria-hidden="true" />
+                          )}
+                          {isUploading ? "Uploading resume…" : "Upload Resume"}
+                        </Button>
+                      </div>
+                      <FieldDescription id="resume-upload-help">
+                        {canUpload
+                          ? "PDF only, up to 5 MB. Uploading saves the PDF to your profile and selects it for this application."
+                          : "You’ve reached the 5-resume limit. Choose a saved resume, or manage your resumes from the dashboard."}
+                      </FieldDescription>
+                      <FieldError id="resume-upload-error">
+                        {uploadError ? upload.message : null}
+                      </FieldError>
+                      <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+                        {uploadError ? "" : upload.message}
+                      </p>
+                    </Field>
+                  )
+                )}
+              </FieldGroup>
+            </section>
 
-                  <p className="text-sm text-muted-foreground">
-                    PDF only, up to 5 MB. It is saved to your profile and selected for this
-                    application.
-                  </p>
+            {profileDraft && (
+              <ApplicationProfileDetails
+                draft={profileDraft}
+                onChange={setProfileDraft}
+                issues={validation?.error?.issues}
+                disabled={isSubmitting}
+              />
+            )}
+            {!profileLoading && !profileDraft && (
+              <Alert role="status">
+                <AlertDescription>
+                  Couldn’t load your profile details for review. You can still apply using the
+                  details saved on your profile.
+                </AlertDescription>
+              </Alert>
+            )}
 
-                  {resumes.length >= MAX_RESUMES && (
-                    <p className="text-sm text-destructive">Maximum of 5 resumes reached.</p>
-                  )}
-                </div>
+            <div className="flex flex-col gap-2">
+              {submission.status === "failed" && (
+                <Alert
+                  ref={submitErrorRef}
+                  variant="destructive"
+                  tabIndex={-1}
+                  className="scroll-mt-4"
+                >
+                  <CircleAlert aria-hidden="true" />
+                  <AlertTitle>Couldn’t Submit Your Application</AlertTitle>
+                  <AlertDescription>
+                    <p className="wrap-anywhere">{submission.message}</p>
+                    <p>Your entries are still here. Review the message before trying again.</p>
+                  </AlertDescription>
+                </Alert>
               )}
-            </div>
-          )}
-          {!alreadyApplied && !checkingApplication && profileDraft && (
-            <ApplicationProfileDetails
-              draft={profileDraft}
-              onChange={setProfileDraft}
-              disabled={isSubmitting}
-            />
-          )}
-          {checkingApplication ? (
-            <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Skeleton className="h-4 w-4 rounded-full" />
-              Checking application status...
-            </div>
-          ) : success ? null : alreadyApplied ? (
-            <div
-              role="status"
-              className="rounded-lg border border-primary/30 bg-primary/5 p-4 text-center"
-            >
-              <p className="font-semibold text-primary">Already Applied</p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                You have already submitted an application for this job.
+              <Button type="submit" disabled={submitDisabled} className="min-h-11 w-full">
+                {isSubmitting ? (
+                  <Spinner data-icon="inline-start" aria-hidden="true" />
+                ) : (
+                  <Send data-icon="inline-start" aria-hidden="true" />
+                )}
+                {isSubmitting ? "Submitting application…" : "Submit Application"}
+              </Button>
+              <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+                {isSubmitting
+                  ? "Sending your application. Please wait."
+                  : isUploading
+                    ? "Wait for the resume upload to finish before submitting."
+                    : resumes.status === "failed"
+                      ? "Reload your resumes before submitting."
+                      : resumes.status === "loading" || profileLoading
+                        ? "Loading your application details…"
+                        : !hasResume
+                          ? "Attach a resume to submit your application."
+                          : ""}
               </p>
             </div>
-          ) : (
-            <Button
-              type="submit"
-              disabled={
-                isSubmitting ||
-                isUploading ||
-                isLoading ||
-                profileLoading ||
-                !selectedResumeId ||
-                resumeMode === "new"
-              }
-              className="min-h-11 w-full"
-            >
-              <Send data-icon="inline-start" aria-hidden="true" />
-              {isSubmitting ? "Submitting..." : "Submit Application"}
-            </Button>
-          )}
-        </form>
+          </form>
+        )}
       </CardContent>
     </Card>
   );
