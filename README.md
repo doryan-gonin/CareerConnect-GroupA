@@ -19,7 +19,7 @@ The platform aims to centralize job-search activities and help users stay organi
 journey
 
 ## Who are we ?
-- **Armin Mohebbipour** - Backend, Testing
+- **Armin Mohebbipour** - Backend, Testing, CI/CD
 - **Candys Eko** - Frontend
 - **Ron Rozenberg** - Frontend
 - **Vlad Shkuratov** - Frontend
@@ -51,8 +51,6 @@ Recruiters can post openings, review applicants, and update candidate status. Th
 ## Setup instructions
 
 Use Node.js 26.13.1 LTS and npm 12.2.3 for the frontend, and Python 3.15.2 with uv for the backend. The repository pins the runtime versions in `src/frontend/.node-version` and `.python-version`.
-
-See the CareerConnect [Wiki Page](../../../wiki) (Work In Progress)
 
 ## Proposed features
 - Chat feature (recruiters can chat with applicants directly from the website)
