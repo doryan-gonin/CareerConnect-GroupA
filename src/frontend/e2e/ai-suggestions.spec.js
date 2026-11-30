@@ -48,15 +48,17 @@ test("candidate reuses suggestions until explicitly regenerating them", async ({
     {},
   );
   const toggle = page.getByRole("button", { name: "AI suggested", exact: true });
-  const regenerate = page.getByRole("button", { name: "Regenerate suggestions", exact: true });
-  await expect(regenerate).toHaveCount(0);
+  const suggestionsMenu = page.getByRole("button", { name: "AI suggestions", exact: true });
+  const regenerate = page.getByRole("menuitem", { name: "Regenerate suggestions", exact: true });
+  await expect(suggestionsMenu).toHaveCount(0);
   await page.getByLabel("Keyword", { exact: true }).fill(keyword);
   await expectSearch(page, () => toggle.click(), { ai_suggested: "true", keyword, page: "1" });
-  await expect(regenerate).toBeEnabled();
+  await expect(suggestionsMenu).toHaveAttribute("aria-expanded", "false");
+  await expect(regenerate).toHaveCount(0);
 
   const newest = await createJob(request, recruiter, { title: `${keyword} Newest Engineer` });
   await expectSearch(page, () => toggle.click(), { keyword, page: "1" });
-  await expect(regenerate).toHaveCount(0);
+  await expect(suggestionsMenu).toHaveCount(0);
   await expect(page.getByRole("heading", { name: newest.title, exact: true })).toBeVisible();
   await expectSearch(page, () => toggle.click(), { ai_suggested: "true", keyword, page: "1" });
   await expect(page.getByRole("heading", { name: newest.title, exact: true })).toHaveCount(0);
@@ -84,12 +86,17 @@ test("candidate reuses suggestions until explicitly regenerating them", async ({
   });
   const refreshed = page.waitForResponse(`${API}/jobs/suggestions/refresh`);
   const reloaded = page.waitForResponse((response) => isJobSearch(response.request()));
-  await regenerate.click();
+  await suggestionsMenu.press("ArrowDown");
+  await expect(regenerate).toBeFocused();
+  await page.keyboard.press("Enter");
   try {
-    await expect(regenerate).toBeDisabled();
-    await expect(regenerate).toBeFocused();
-    await page.keyboard.press("Enter");
+    await expect(suggestionsMenu).toBeFocused();
     await expect(page.getByRole("status").getByText("Regenerating suggestions…")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(regenerate).toBeDisabled();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(suggestionsMenu).toBeFocused();
   } finally {
     gate.resolve();
   }
@@ -103,7 +110,7 @@ test("candidate reuses suggestions until explicitly regenerating them", async ({
     sort_order: "desc",
     page: "1",
   });
-  await expect(regenerate).toBeEnabled();
+  await expect(suggestionsMenu).toBeFocused();
   await expect(page.getByRole("heading", { name: newest.title, exact: true })).toBeVisible();
 
   await expectSearch(page, () => chooseFilter(page, "Category", "Software Engineering"), {
@@ -142,12 +149,15 @@ test("regeneration errors leave cached results in place", async ({ page, request
     (route) => route.fulfill({ status: 503, json: { detail: "Couldn’t refresh the cache." } }),
     { times: 1 },
   );
-  const regenerate = page.getByRole("button", { name: "Regenerate suggestions", exact: true });
+  const suggestionsMenu = page.getByRole("button", { name: "AI suggestions", exact: true });
+  const regenerate = page.getByRole("menuitem", { name: "Regenerate suggestions", exact: true });
+  await suggestionsMenu.click();
   await regenerate.click();
   await expect(page.getByRole("alert").getByText("Couldn’t refresh the cache.")).toBeVisible();
   await expect(result).toBeVisible();
-  await expect(regenerate).toBeEnabled();
 
+  await suggestionsMenu.click();
+  await expect(regenerate).toBeEnabled();
   await expectSearch(page, () => regenerate.click(), {
     ai_suggested: "true",
     keyword: job.title,
@@ -157,14 +167,48 @@ test("regeneration errors leave cached results in place", async ({ page, request
   await expect(result).toBeVisible();
 });
 
+for (const width of [320, 390]) {
+  test.describe(`${width}px touch viewport`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true });
+
+    test("AI suggestions menu fits and opens by tap", async ({ page, request }) => {
+      const recruiter = await createUser(request, true);
+      const job = await createJob(request, recruiter);
+      await login(page, await createUser(request));
+      await expectSearch(page, () => page.goto("/jobs"), {});
+      await page.getByLabel("Keyword", { exact: true }).fill(job.title);
+      await expectSearch(
+        page,
+        () => page.getByRole("button", { name: "AI suggested", exact: true }).tap(),
+        { ai_suggested: "true", keyword: job.title },
+      );
+      const trigger = page.getByRole("button", { name: "AI suggestions", exact: true });
+      const item = page.getByRole("menuitem", { name: "Regenerate suggestions", exact: true });
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await expect(item).toHaveCount(0);
+      await trigger.tap();
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect(item).toBeEnabled();
+      const box = await item.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      const refreshed = page.waitForResponse(`${API}/jobs/suggestions/refresh`);
+      await expectSearch(page, () => item.tap(), { ai_suggested: "true", keyword: job.title });
+      expect((await refreshed).request().method()).toBe("POST");
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    });
+  });
+}
+
 test("recruiters do not see AI suggestion controls", async ({ page, request }) => {
   await login(page, await createUser(request, true));
   await page.goto("/jobs");
   await expect(page.getByRole("heading", { name: "Job results", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "AI suggested", exact: true })).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Regenerate suggestions", exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "AI suggestions", exact: true })).toHaveCount(0);
   await page.getByRole("combobox", { name: "Sort by", exact: true }).press("Enter");
   await expect(page.getByRole("option", { name: "Newest first", exact: true })).toBeVisible();
   await expect(page.getByRole("option", { name: "Best AI match", exact: true })).toHaveCount(0);

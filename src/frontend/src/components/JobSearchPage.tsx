@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, FileSearch, SearchX } from "lucide-react";
+import { ArrowLeft, ChevronDown, ExternalLink, FileSearch, SearchX } from "lucide-react";
 import { cn } from "cn";
 import {
   recordJobView,
@@ -17,6 +17,12 @@ import JobSearchFilters from "./JobSearchFilters";
 import JobSearchPreview from "./JobSearchPreview";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
 import { Skeleton } from "./ui/skeleton";
 
@@ -51,7 +57,8 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
     },
     [token, search],
   );
-  const showRegenerating = search.aiSuggested && isRegeneratingSuggestions;
+  const aiSuggestionsActive = !isRecruiter && search.aiSuggested;
+  const showRegenerating = aiSuggestionsActive && isRegeneratingSuggestions;
   const { data: outcome } = useAsyncResource(loadJobs, []);
   // A new search hides the previous response in the same render, before the request effect runs.
   const current = outcome?.token === token && outcome.search === search ? outcome : null;
@@ -168,9 +175,6 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
     <div className="flex flex-col gap-6">
       <JobSearchFilters
         onSearch={handleSearch}
-        onRegenerateSuggestions={() => void handleRegenerateSuggestions()}
-        isRegeneratingSuggestions={isRegeneratingSuggestions}
-        isLoadingJobs={isLoading}
         onReset={() => handleSearch({})}
         isRecruiter={isRecruiter}
       />
@@ -192,7 +196,7 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
                 ? ""
                 : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"} found`}
         </p>
-        {search.aiSuggested && regenerateError && (
+        {aiSuggestionsActive && regenerateError && (
           <Alert variant="destructive" className="mb-3 max-w-xl">
             <AlertTitle>Couldn’t regenerate suggestions</AlertTitle>
             <AlertDescription>{regenerateError}</AlertDescription>
@@ -209,15 +213,37 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
             aria-busy={isLoading}
             className={cn("min-w-0", selectedJob && "hidden lg:block")}
           >
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <h2
-                id="job-results-heading"
-                ref={resultsHeading}
-                tabIndex={-1}
-                className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
-              >
-                Job results
-              </h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-center gap-x-2">
+                <h2
+                  id="job-results-heading"
+                  ref={resultsHeading}
+                  tabIndex={-1}
+                  className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
+                >
+                  Job results
+                </h2>
+                {aiSuggestionsActive && (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="xs" className="h-8 text-muted-foreground" />
+                      }
+                    >
+                      AI suggestions <ChevronDown aria-hidden="true" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent className="w-max min-w-48">
+                      <DropdownMenuItem
+                        className="min-h-9"
+                        disabled={isLoading || isRegeneratingSuggestions}
+                        onClick={() => void handleRegenerateSuggestions()}
+                      >
+                        Regenerate suggestions
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
               {hasResults && (
                 <p aria-hidden="true" className="text-sm tabular-nums text-muted-foreground">
                   {total.toLocaleString()} {total === 1 ? "job" : "jobs"}

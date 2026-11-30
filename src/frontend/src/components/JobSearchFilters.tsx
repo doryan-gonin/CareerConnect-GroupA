@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { RefreshCw, Search, Sparkles } from "lucide-react";
+import { Search, Sparkles } from "lucide-react";
 import type { JobSearchOptions } from "../api/jobs";
 import { JOB_SCHEDULES, JOB_TYPES, PRESET_CATEGORIES } from "../constants/jobs";
 import LocationAutocomplete from "./LocationAutocomplete";
@@ -64,9 +64,6 @@ function FilterSelect({
 type Props = {
   isRecruiter: boolean;
   onSearch: (options: JobSearchOptions) => void;
-  onRegenerateSuggestions: () => void;
-  isRegeneratingSuggestions: boolean;
-  isLoadingJobs: boolean;
   onReset: () => void;
 };
 
@@ -80,14 +77,7 @@ const defaults = {
   aiSuggested: false,
 };
 
-function JobSearchFilters({
-  isRecruiter,
-  onSearch,
-  onRegenerateSuggestions,
-  isRegeneratingSuggestions,
-  isLoadingJobs,
-  onReset,
-}: Props) {
+function JobSearchFilters({ isRecruiter, onSearch, onReset }: Props) {
   const [filters, setFilters] = useState(defaults);
   const sortOptions = Object.keys(SORTS).filter((sort) => !isRecruiter || sort !== "Best AI match");
 
@@ -221,22 +211,6 @@ function JobSearchFilters({
               Reset
             </Button>
           </div>
-          {!isRecruiter && suggestionsOn && (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 justify-self-start px-3 md:col-start-2"
-              disabled={isLoadingJobs || isRegeneratingSuggestions}
-              focusableWhenDisabled
-              onClick={onRegenerateSuggestions}
-            >
-              <RefreshCw
-                aria-hidden="true"
-                className={isRegeneratingSuggestions ? "motion-safe:animate-spin" : undefined}
-              />
-              Regenerate suggestions
-            </Button>
-          )}
         </div>
       </form>
     </div>
