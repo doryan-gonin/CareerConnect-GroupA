@@ -1,6 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { getMyApplications, withdrawApplication } from "../api/applications";
 import { useAsyncResource } from "../hooks/useAsyncResource";
+import ActionConfirmationDialog from "./ActionConfirmationDialog";
 import ApplicationListItem from "./ApplicationListItem";
 import type { ApplicationDetail, ApplicationStatus } from "../api/types";
 import { Alert, AlertDescription } from "./ui/alert";
@@ -18,9 +19,12 @@ const STATUS_OPTIONS: ApplicationStatus[] = [
 
 function ApplicationsSection({ token }: { token: string }) {
   const [statusFilter, setStatusFilter] = useState("");
-  const [actionId, setActionId] = useState<number | null>(null);
-  const [error, setError] = useState("");
+  const [withdrawal, setWithdrawal] = useState<{
+    application: ApplicationDetail;
+    trigger: HTMLButtonElement;
+  } | null>(null);
   const [success, setSuccess] = useState("");
+  const filterRef = useRef<HTMLSelectElement>(null);
 
   const loadApplications = useCallback(
     (signal: AbortSignal) => getMyApplications(token, statusFilter || undefined, signal),
@@ -34,21 +38,11 @@ function ApplicationsSection({ token }: { token: string }) {
   } = useAsyncResource<ApplicationDetail[]>(loadApplications, [loadApplications], Boolean(token));
   const applications = loadedApplications ?? [];
 
-  async function handleWithdraw(applicationId: number, jobTitle: string) {
-    if (!window.confirm(`Withdraw your application for "${jobTitle}"?`)) return;
-    setActionId(applicationId);
-    setError("");
+  async function handleWithdraw(application: ApplicationDetail) {
     setSuccess("");
-
-    try {
-      await withdrawApplication(token, applicationId);
-      setSuccess(`Application for "${jobTitle}" withdrawn.`);
-      reload();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setActionId(null);
-    }
+    await withdrawApplication(token, application.id);
+    setSuccess(`Application for "${application.job_title}" withdrawn.`);
+    reload();
   }
 
   return (
@@ -56,6 +50,7 @@ function ApplicationsSection({ token }: { token: string }) {
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b">
         <h2 className="font-heading text-base leading-snug font-medium">My Applications</h2>
         <select
+          ref={filterRef}
           aria-label="Filter applications by status"
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
@@ -77,9 +72,9 @@ function ApplicationsSection({ token }: { token: string }) {
           </Alert>
         )}
 
-        {(loadError || error) && (
+        {loadError && (
           <Alert variant="destructive">
-            <AlertDescription>{error || loadError?.message}</AlertDescription>
+            <AlertDescription>{loadError.message}</AlertDescription>
           </Alert>
         )}
 
@@ -110,13 +105,26 @@ function ApplicationsSection({ token }: { token: string }) {
                 key={application.id}
                 token={token}
                 application={application}
-                isWorking={actionId === application.id}
-                onWithdraw={(item) => void handleWithdraw(item.id, item.job_title)}
+                onWithdraw={(item, trigger) => setWithdrawal({ application: item, trigger })}
               />
             ))}
           </ul>
         )}
       </CardContent>
+      {withdrawal && (
+        <ActionConfirmationDialog
+          title={`Withdraw your application for "${withdrawal.application.job_title}"?`}
+          description="This will remove the application from My Applications."
+          actionLabel="Withdraw"
+          pendingLabel="Withdrawing…"
+          variant="destructive"
+          onConfirm={() => handleWithdraw(withdrawal.application)}
+          onDismiss={() => setWithdrawal(null)}
+          returnFocus={(confirmed) =>
+            !confirmed && withdrawal.trigger.isConnected ? withdrawal.trigger : filterRef.current
+          }
+        />
+      )}
     </Card>
   );
 }

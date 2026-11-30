@@ -6,11 +6,10 @@ import { Button } from "./ui/button";
 type Props = {
   token: string;
   application: ApplicationDetail;
-  isWorking: boolean;
-  onWithdraw: (application: ApplicationDetail) => void;
+  onWithdraw: (application: ApplicationDetail, trigger: HTMLButtonElement) => void;
 };
 
-export default function ApplicationListItem({ token, application, isWorking, onWithdraw }: Props) {
+export default function ApplicationListItem({ token, application, onWithdraw }: Props) {
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex flex-col gap-1">
@@ -47,8 +46,8 @@ export default function ApplicationListItem({ token, application, isWorking, onW
         type="button"
         variant="ghost"
         size="sm"
-        onClick={() => onWithdraw(application)}
-        disabled={isWorking}
+        onClick={(event) => onWithdraw(application, event.currentTarget)}
+        aria-haspopup="dialog"
         className="self-start text-xs text-destructive sm:self-center"
       >
         Withdraw

@@ -68,8 +68,11 @@ test("candidate filters applications and can withdraw one", async ({ page, reque
     applications.getByText('No applications with status "Applied".', { exact: true }),
   ).toBeVisible();
   await filter.selectOption("");
-  page.once("dialog", (dialog) => dialog.accept());
   await applications.getByRole("button", { name: "Withdraw", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Withdraw", exact: true })
+    .click();
   await expect(
     applications.getByText(`Application for "${job.title}" withdrawn.`, { exact: true }),
   ).toBeVisible();
@@ -126,12 +129,14 @@ test("recruiter reviews an applicant and closes and reopens a posting", async ({
   });
   await expect(applicant.getByRole("status")).toContainText("Status: Interview");
 
-  page.once("dialog", (dialog) => dialog.accept());
+  const confirmation = page.getByRole("alertdialog");
   await jobCard.getByRole("button", { name: "Close Job", exact: true }).click();
+  await confirmation.getByRole("button", { name: "Close Job", exact: true }).click();
   await expect(jobCard.getByText("Closed", { exact: true })).toBeVisible();
+  await expect(applicant).toBeVisible();
 
-  page.once("dialog", (dialog) => dialog.accept());
   await jobCard.getByRole("button", { name: "Reopen Job", exact: true }).click();
+  await confirmation.getByRole("button", { name: "Reopen Job", exact: true }).click();
   await expect(jobCard.getByText("Active", { exact: true })).toBeVisible();
 });
 
