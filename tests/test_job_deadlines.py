@@ -155,6 +155,27 @@ class TestJobDeadlineCRUD:
         assert reopen_with_extension.status_code == 200
         assert reopen_with_extension.json()["is_active"] is True
 
+    @pytest.mark.parametrize("is_active", [True, False])
+    def test_editing_other_fields_preserves_an_elapsed_deadline(
+        self, client, db_session, recruiter_user, login_headers, is_active
+    ):
+        deadline = datetime(2020, 1, 1, 12, 0, 42, 789123, tzinfo=timezone.utc)
+        job = _create_job_record(
+            db_session, recruiter_user["id"], deadline=deadline, is_active=is_active
+        )
+        headers = login_headers(recruiter_user)
+        url = f"/api/jobs/{job.id}"
+        updated = client.put(url, json={"title": "Updated title"}, headers=headers)
+        assert updated.status_code == 200
+        assert updated.json()["title"] == "Updated title"
+        assert updated.json()["is_active"] is is_active
+        assert datetime.fromisoformat(updated.json()["deadline"]).replace(tzinfo=timezone.utc) == deadline
+        same_in_offset = deadline.astimezone(timezone(timedelta(hours=2))).isoformat()
+        assert client.put(
+            url, json={"deadline": same_in_offset}, headers=headers
+        ).status_code == 200
+        assert client.put(url, json={"is_active": True}, headers=headers).status_code == 422
+
 
 class TestExpiredJobGuards:
     def test_expired_job_hidden_from_search_view_save_and_apply(
@@ -289,6 +310,42 @@ class TestDeadlineNotificationsAndArchiving:
             )
             == 2
         )
+
+    def test_resaving_with_a_retained_notification_does_not_repeat_the_same_deadline(
+        self, client, db_session, recruiter_user, test_user, login_headers
+    ):
+        now = datetime.now(timezone.utc)
+        deadline = (now + timedelta(hours=24)).replace(second=1, microsecond=123456)
+        job = _create_job_record(db_session, recruiter_user["id"], deadline=deadline)
+        job_id = job.id
+        saved_url = f"/api/saved-jobs/{job_id}"
+        applicant_headers = login_headers(test_user)
+        recruiter_headers = login_headers(recruiter_user)
+
+        assert client.post(saved_url, headers=applicant_headers).status_code == 201
+        assert process_job_deadlines(db_session, now=now) == {"archived": 0, "notified": 1}
+        assert client.delete(saved_url, headers=applicant_headers).status_code == 200
+        assert client.put(
+            f"/api/jobs/{job_id}", json={"title": "Renamed posting"}, headers=recruiter_headers
+        ).status_code == 200
+        assert client.post(saved_url, headers=applicant_headers).status_code == 201
+        assert process_job_deadlines(db_session, now=now) == {"archived": 0, "notified": 0}
+        original = client.get("/api/notifications", headers=applicant_headers).json()
+        assert original["total_count"] == 1
+
+        # A genuine deadline change, even within the same minute, can send again.
+        changed_deadline = (deadline + timedelta(microseconds=1)).isoformat()
+        assert client.put(
+            f"/api/jobs/{job_id}", json={"deadline": changed_deadline}, headers=recruiter_headers
+        ).status_code == 200
+        assert process_job_deadlines(db_session, now=now) == {"archived": 0, "notified": 1}
+        reminders = client.get("/api/notifications", headers=applicant_headers).json()
+        assert reminders["total_count"] == 2
+        reminder_id = reminders["notifications"][0]["id"]
+        marked = client.patch(f"/api/notifications/{reminder_id}/read", headers=applicant_headers)
+        assert marked.status_code == 200 and marked.json()["reference_type"] == "job"
+        assert client.delete(f"/api/notifications/{reminder_id}", headers=applicant_headers).status_code == 200
+        assert process_job_deadlines(db_session, now=now) == {"archived": 0, "notified": 0}
 
     def test_auto_archives_expired_job_and_keeps_saved_and_recruiter_visibility(
         self, client, db_session, recruiter_user, test_user, login_headers

@@ -4,15 +4,19 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import ColumnElement, text, update
-from sqlmodel import Session, col, or_, select
+from sqlmodel import Session, and_, col, or_, select
 
 from backend.config import (
     JOB_DEADLINE_REMINDER_HOURS,
     JOB_DEADLINE_SWEEP_INTERVAL_SECONDS,
 )
 from backend.database import engine
-from backend.models import Application, Job, SavedJob
-from backend.services.notification_service import notify_job_deadline_approaching
+from backend.models import Application, Job, Notification, NotificationType, SavedJob
+from backend.services.notification_service import (
+    DEADLINE_REFERENCE_PREFIX,
+    deadline_reminder_reference,
+    notify_job_deadline_approaching,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -100,13 +104,35 @@ def process_job_deadlines(
         if approaching_rows:
             # At PostgreSQL's default READ COMMITTED this is a new snapshot,
             # including applications that committed while we waited for locks.
+            job_ids = {job.id for _, job in approaching_rows}
             applied_pairs = set(session.exec(
                 select(Application.job_id, Application.applicant_id).where(
-                    col(Application.job_id).in_({job.id for _, job in approaching_rows})
+                    col(Application.job_id).in_(job_ids)
+                )
+            ).all())
+            retained = set(session.exec(
+                select(Notification.reference_id, Notification.user_id, Notification.reference_type)
+                .join(SavedJob, and_(
+                    SavedJob.job_id == Notification.reference_id,
+                    SavedJob.user_id == Notification.user_id,
+                ))
+                .where(
+                    col(SavedJob.job_id).in_(job_ids),
+                    col(Notification.reference_type).startswith(DEADLINE_REFERENCE_PREFIX),
+                    # The rollback preserves the reference but converts its type.
+                    col(Notification.notification_type).in_(
+                        (NotificationType.DEADLINE_APPROACHING, NotificationType.SYSTEM)
+                    ),
                 )
             ).all())
             for saved_job, job in approaching_rows:
-                if (job.id, saved_job.user_id) not in applied_pairs:
+                if (job.id, saved_job.user_id) in applied_pairs:
+                    continue
+                deadline = as_utc(job.deadline)
+                if (job.id, saved_job.user_id, deadline_reminder_reference(deadline)) in retained:
+                    # Resaving lost the marker; restore it from the retained reminder.
+                    saved_job.deadline_notified_for = deadline
+                else:
                     notify_job_deadline_approaching(session=session, saved_job=saved_job, job=job)
                     notified_count += 1
 

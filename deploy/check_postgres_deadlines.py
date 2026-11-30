@@ -46,6 +46,8 @@ def check_notification_api():
     assert {item["notification_type"] for item in notifications} == {
         "status_update", "deadline_approaching",
     }
+    reminder = next(item for item in notifications if item["notification_type"] == "deadline_approaching")
+    assert (reminder["reference_type"], reminder["reference_id"]) == ("job", 2)
 
 
 def main(mode):
@@ -87,6 +89,17 @@ def main(mode):
                 Notification.notification_type == NotificationType.DEADLINE_APPROACHING,
             )).all()
             assert len(reminders) == 1
+        elif mode == "after-rollback":
+            # Re-upgrading with a retained, reclassified reminder still dedupes
+            # even if the saved job was removed and recreated by the old app.
+            session.delete(session.get(SavedJob, 2))
+            session.commit()
+            session.add(SavedJob(user_id=1, job_id=2))
+            session.commit()
+            assert run_deadline_sweep_once() == {"archived": 0, "notified": 0}
+            saved = session.exec(select(SavedJob).where(SavedJob.job_id == 2)).one()
+            assert saved.deadline_notified_for == session.get(Job, 2).deadline
+            assert len(session.exec(select(Notification)).all()) == 3
         else:
             raise ValueError(f"Unsupported check: {mode}")
 

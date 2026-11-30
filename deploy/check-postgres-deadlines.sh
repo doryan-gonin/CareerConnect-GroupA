@@ -109,4 +109,5 @@ with Session(engine) as session:
     assert all(row.title.startswith("Deadline Approaching:") for row in rows[1:])
 PY
 validate_schema
+app_python - after-rollback <"$dir/check_postgres_deadlines.py"
 printf 'PostgreSQL 18.7 deadline upgrade, Shipyard scheduler, and old-reader rollback passed.\n'
