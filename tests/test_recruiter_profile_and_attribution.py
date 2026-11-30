@@ -4,7 +4,14 @@ import pytest
 from sqlmodel import select
 from test_recruiter_jobs import _headers, _other_recruiter_headers
 
-from backend.models import Application, Job, Notification, NotificationType, Profile
+from backend.models import (
+    Application,
+    ApplicationStatus,
+    Job,
+    Notification,
+    NotificationType,
+    Profile,
+)
 
 
 def test_recruiter_fields_and_candidate_facing_profile(client, recruiter_user, second_user):
@@ -135,6 +142,46 @@ def test_status_attribution_never_uses_login_email(
         assert result["updated_by_id"] == recruiter["id"]
         assert result["updated_by_name"] == expected
         assert recruiter["email_address"] not in str(result)
+        assert "attributed_at" not in result
+
+
+def test_owned_applicant_query_filters_and_sorts_snapshots(
+    client, candidate_application, db_session, second_user
+):
+    headers = _headers(client, candidate_application["recruiter"])
+    applicant_headers = _headers(client, second_user)
+    job_id = candidate_application["job_id"]
+    first = db_session.get(Application, candidate_application["application_id"])
+    first.languages = [{"language": "French", "fluency_level": "Fluent"}]
+    first.status = ApplicationStatus.INTERVIEW
+    second = Application(
+        job_id=job_id,
+        applicant_id=second_user["id"],
+        status=ApplicationStatus.APPLIED,
+        applied_at=first.applied_at + timedelta(seconds=1),
+        languages=[{"language": "German", "fluency_level": "Native"}],
+    )
+    db_session.add_all([first, second])
+    db_session.commit()
+    path = f"/api/jobs/{job_id}/applications"
+
+    assert client.get(f"{path}?status=Interview", headers=applicant_headers).status_code == 403
+    assert client.get(f"{path}?sort_by=unsupported", headers=headers).status_code == 422
+    assert [
+        item["id"]
+        for item in client.get(
+            f"{path}?language=%20fREn%20&status=Interview&status=Applied", headers=headers
+        ).json()
+    ] == [first.id]
+    assert client.get(f"{path}?language=french&status=Applied", headers=headers).json() == []
+    assert [
+        item["id"]
+        for item in client.get(f"{path}?sort_by=status&sort_order=desc", headers=headers).json()
+    ] == [first.id, second.id]
+    assert [
+        item["id"]
+        for item in client.get(f"{path}?sort_by=applied_at&sort_order=desc", headers=headers).json()
+    ] == [second.id, first.id]
 
 
 def test_posting_activity_uses_latest_submission_and_keeps_empty_jobs_last(

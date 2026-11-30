@@ -150,6 +150,15 @@ def check_phase(phase):
         assert initial["updated_by_id"] is None
         jobs = request("/api/jobs/mine", token=recruiter)
         assert jobs[0]["id"] == job_id and jobs[0]["application_count"] == 1
+        applicants = f"/api/jobs/{job_id}/applications"
+        assert (
+            request(
+                f"{applicants}?language=frEncH&status=Under%20Review&sort_by=status&sort_order=asc",
+                token=recruiter,
+            )[0]["id"]
+            == application_id
+        )
+        assert request(f"{applicants}?language=German", token=recruiter) == []
         assert request("/api/jobs/mine?sort_by=posted_at", token=recruiter)[1]["id"] == job_id
         request(
             "/api/profiles/me",
@@ -173,7 +182,24 @@ def check_phase(phase):
             request(f"/api/profiles/recruiters/{fixture['recruiter_id']}", token=candidate)["bio"]
             == "Synthetic retained bio"
         )
-        assert initial["updated_by_id"] == fixture["recruiter_id"]
+        applicants = f"/api/jobs/{job_id}/applications"
+        for response in (
+            initial,
+            request("/api/applications/me", token=candidate)[0],
+            request(applicants, token=recruiter)[0],
+        ):
+            assert response["updated_by_id"] is None
+            assert response["updated_by_name"] is None
+        no_op = request(
+            f"{path}/status", token=recruiter, method="PATCH", payload={"status": "Offered"}
+        )
+        assert no_op["updated_by_id"] is None
+        changed = request(
+            f"{path}/status", token=recruiter, method="PATCH", payload={"status": "Rejected"}
+        )
+        assert changed["updated_by_id"] == fixture["recruiter_id"]
+        assert changed["updated_by_name"] == "Mira Example"
+        assert request(path, token=candidate)["updated_by_id"] == fixture["recruiter_id"]
     for route in ("/", f"/jobs/{job_id}"):
         expected = (
             "CareerConnect Beta" if phase in {"prior-online", "rollback"} else "Career Connect"

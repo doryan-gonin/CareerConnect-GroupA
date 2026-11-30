@@ -38,6 +38,15 @@ validate() { compose run --rm --no-deps --pull never -T app python -m deploy.pos
 start_app() { compose up -d --no-deps --no-build --pull never --force-recreate --wait --wait-timeout 90 app; }
 api_check() { compose exec -T app python - "$1" <"$dir/check-beta-recruiter-upgrade.py"; }
 migrate() { db -q <"$dir/migrations/002-recruiter-profile-and-attribution.sql"; }
+owner() { db -q -c 'SET ROLE careerconnect_schema_owner' -c "$1"; }
+expect_drift_rejected() {
+  if validate >"$sandbox/drift-validate.log" 2>&1 || migrate >"$sandbox/drift-migrate.log" 2>&1; then
+    echo "Unexpectedly accepted $1 drift" >&2
+    exit 1
+  fi
+  grep -qF "$2" "$sandbox/drift-validate.log"
+  grep -qF 'Unexpected recruiter profile / attribution schema' "$sandbox/drift-migrate.log"
+}
 
 docker network create "$CAREERCONNECT_NETWORK" >/dev/null
 compose pull db
@@ -64,11 +73,31 @@ if migrate >"$sandbox/drift.log" 2>&1; then
   exit 1
 fi
 grep -qF 'Unexpected recruiter profile / attribution schema' "$sandbox/drift.log"
-[[ $(db -Atq -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND ((table_name='profile' AND column_name='company_name') OR (table_name='application' AND column_name='updated_by_id'))") == 0 ]]
+[[ $(db -Atq -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND ((table_name='profile' AND column_name='company_name') OR (table_name='application' AND column_name IN ('updated_by_id', 'attributed_at')))") == 0 ]]
 db -q -c 'SET ROLE careerconnect_schema_owner' -c 'ALTER TABLE public.profile DROP COLUMN bio'
 migrate
 migrate
 validate
+
+owner 'DROP INDEX public.ix_application_updated_by_id; CREATE INDEX ix_application_updated_by_id ON public.application (updated_by_id) WHERE updated_by_id IS NOT NULL'
+expect_drift_rejected 'partial attribution index' 'requires a valid btree index on application.updated_by_id'
+owner 'DROP INDEX public.ix_application_updated_by_id; CREATE INDEX ix_application_updated_by_id ON public.application (updated_by_id)'
+fk_error='requires an enforced and validated no-action foreign key to user.id'
+owner 'ALTER TABLE public.application ALTER CONSTRAINT application_updated_by_id_fkey NOT ENFORCED'
+expect_drift_rejected 'not-enforced attribution FK' "$fk_error"
+owner 'ALTER TABLE public.application ALTER CONSTRAINT application_updated_by_id_fkey ENFORCED'
+check_trigger=$(db -Atq -c "SELECT t.tgname FROM pg_trigger t JOIN pg_constraint c ON c.oid=t.tgconstraint WHERE c.conrelid='public.application'::regclass AND c.conname='application_updated_by_id_fkey' AND t.tgrelid=c.conrelid AND t.tgtype=17")
+[[ "$check_trigger" =~ ^RI_ConstraintTrigger_c_[0-9]+$ ]]
+db -q -c "ALTER TABLE public.application DISABLE TRIGGER \"$check_trigger\""
+expect_drift_rejected 'disabled ordinary-write FK trigger' "$fk_error"
+db -q -c "ALTER TABLE public.application ENABLE TRIGGER \"$check_trigger\""
+validate
+migrate
+if db -q -c 'SET ROLE careerconnect' -c 'UPDATE public.application SET updated_by_id=-1' >"$sandbox/foreign-key.log" 2>&1; then
+  echo 'Runtime could write an invalid attribution user ID' >&2
+  exit 1
+fi
+grep -qF 'violates foreign key constraint "application_updated_by_id_fkey"' "$sandbox/foreign-key.log"
 [[ $(compose ps -q app) == "$prior_app" ]]
 api_check prior-online
 start_app

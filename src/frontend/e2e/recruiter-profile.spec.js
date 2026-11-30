@@ -79,6 +79,23 @@ test("the owned applicant dialog shows edited submission snapshots under the new
   const candidate = await createUser(request);
   const job = await createJob(request, recruiter, { title: "Accessible Design Engineer" });
   const newerJob = await createJob(request, recruiter, { title: "Frontend Lead" });
+  const secondCandidate = await createUser(request);
+  const secondResume = await createResume(request, secondCandidate);
+  const secondApplication = await json(
+    await request.post(`${API}/jobs/${job.id}/apply`, {
+      headers: secondCandidate.headers,
+      data: {
+        resume_id: secondResume.id,
+        languages: [{ language: "German", fluency_level: "Fluent" }],
+      },
+    }),
+  );
+  await json(
+    await request.patch(`${API}/applications/${secondApplication.id}/status`, {
+      headers: recruiter.headers,
+      data: { status: "Interview" },
+    }),
+  );
   await createResume(request, candidate);
   for (const [section, data] of Object.entries({
     links: { link_type: "github", url: "https://example.com/original" },
@@ -118,8 +135,25 @@ test("the owned applicant dialog shows edited submission snapshots under the new
     await expect(headings).toHaveText([newerJob.title, job.title]);
     await sort.selectOption("recent_application");
     const ownedPosting = postings.filter({ hasText: job.title });
-    await expect(ownedPosting.getByText("1 application", { exact: false })).toBeVisible();
+    await expect(ownedPosting.getByText("2 applications", { exact: false })).toBeVisible();
     await ownedPosting.getByRole("button", { name: "View Applicants", exact: true }).click();
+    await expect(ownedPosting.getByText("Showing 2 of 2")).toBeVisible();
+    const rows = ownedPosting.getByRole("combobox", { name: "Application Status", exact: true });
+    await expect(rows.nth(0)).toHaveValue("Applied");
+    const applicantSort = ownedPosting.getByLabel("Sort applicants");
+    await applicantSort.selectOption("oldest");
+    await expect(rows.nth(0)).toHaveValue("Interview");
+    await applicantSort.selectOption("pipeline");
+    await expect(rows.nth(0)).toHaveValue("Applied");
+    await applicantSort.selectOption("reverse-pipeline");
+    await expect(rows.nth(0)).toHaveValue("Interview");
+    await ownedPosting.getByRole("button", { name: "Applied", exact: true }).click();
+    await expect(ownedPosting.getByText("Showing 1 of 2")).toBeVisible();
+    const language = ownedPosting.getByLabel("Filter by language");
+    await language.fill("German");
+    await expect(ownedPosting.getByText("No applicants match these filters.")).toBeVisible();
+    await language.fill("sPaNiSh");
+    await expect(ownedPosting.getByText("Showing 1 of 2")).toBeVisible();
     const details = ownedPosting.getByRole("button", { name: "View Details", exact: true });
     await details.click();
     const dialog = recruiterPage.getByRole("dialog");
@@ -132,6 +166,12 @@ test("the owned applicant dialog shows edited submission snapshots under the new
     await expect(
       ownedPosting.getByRole("button", { name: "View Resume", exact: true }),
     ).toBeVisible();
+    await recruiterPage.getByRole("button", { name: /^Notifications/ }).click();
+    await recruiterPage
+      .getByRole("button", { name: `New Application: ${job.title}` })
+      .last()
+      .click();
+    await expect(ownedPosting.getByText("Showing 2 of 2")).toBeVisible();
   } finally {
     await context.close();
   }

@@ -1,4 +1,4 @@
-from sqlalchemy import event, text
+from sqlalchemy import event, inspect, text
 from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlmodel import Session, SQLModel, create_engine
@@ -71,6 +71,32 @@ def init_db(target_engine: Engine | None = None):
                 session.commit()
             except Exception:
                 session.rollback()
+
+    # New local-only migrations fail visibly on real DDL errors instead of
+    # treating every failure as a duplicate column. SQLite normally omits an
+    # implicit BEGIN for DDL; acquire the writer lock before inspecting.
+    with target.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        inspector = inspect(connection)
+        for table, columns in (
+            (
+                "profile",
+                {name: "VARCHAR" for name in ("company_name", "job_title", "location", "bio")},
+            ),
+            (
+                "application",
+                {"updated_by_id": 'INTEGER REFERENCES "user"(id)', "attributed_at": "DATETIME"},
+            ),
+        ):
+            existing = {entry["name"] for entry in inspector.get_columns(table)}
+            for name, definition in columns.items():
+                if name not in existing:
+                    connection.exec_driver_sql(
+                        f"ALTER TABLE {table} ADD COLUMN {name} {definition}"
+                    )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_application_updated_by_id ON application (updated_by_id)"
+        )
 
 
 def get_session():

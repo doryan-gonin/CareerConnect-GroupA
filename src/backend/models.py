@@ -249,6 +249,7 @@ class Application(SQLModel, table=True):
     applied_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime | None = Field(default=None)
     updated_by_id: int | None = Field(default=None, foreign_key="user.id", index=True)
+    attributed_at: datetime | None = Field(default=None)
 
     job: Job | None = Relationship(back_populates="applications")
     applicant: User | None = Relationship(

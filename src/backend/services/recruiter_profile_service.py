@@ -1,6 +1,6 @@
 from sqlmodel import Session, col, select
 
-from backend.models import Profile
+from backend.models import Application, Profile, as_utc
 
 
 def recruiter_display_name(profile: Profile | None) -> str:
@@ -21,11 +21,22 @@ def get_recruiter_profiles(session: Session, recruiter_ids: set[int]) -> dict[in
     }
 
 
+def attributed_recruiter_id(application: Application) -> int | None:
+    """Suppress authors left by an older writer that could not refresh the marker."""
+    if (
+        application.attributed_at is not None
+        and application.updated_at is not None
+        and as_utc(application.attributed_at) == as_utc(application.updated_at)
+    ):
+        return application.updated_by_id
+    return None
+
+
 def application_attribution(
     recruiter_id: int | None, profile: Profile | None, job_company: str
 ) -> dict:
     if recruiter_id is None:
-        return {}
+        return {"updated_by_id": None}
     return {
         "updated_by_id": recruiter_id,
         "updated_by_name": recruiter_display_name(profile),

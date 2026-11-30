@@ -17,7 +17,7 @@ import ApplicationStatusBadge from "./ApplicationStatusBadge";
 import ResumeViewerModal from "./ResumeViewerModal";
 import MarkdownView from "./MarkdownView";
 import RecruiterStats from "./RecruiterStats";
-import { isApplicationStatus } from "../api/types";
+import { APPLICATION_STATUSES, isApplicationStatus } from "../api/types";
 import type {
   ApplicationStatus,
   Job,
@@ -31,10 +31,13 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { Input } from "./ui/input";
 import { Skeleton } from "./ui/skeleton";
 
 type Props = { token: string; notificationTarget?: NotificationTarget | null };
 type Feedback = { type: "success" | "error"; message: string };
+const applicantSortOptions = ["newest", "oldest", "pipeline", "reverse-pipeline"] as const;
+type ApplicantSort = (typeof applicantSortOptions)[number];
 type ResumeModalState = {
   isOpen: boolean;
   applicantName: string;
@@ -59,9 +62,14 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
   const [applicants, setApplicants] = useState<RecruiterApplication[]>([]);
   const [applicantsLoading, setApplicantsLoading] = useState(false);
   const [applicantsError, setApplicantsError] = useState("");
+  const [applicantStatuses, setApplicantStatuses] = useState<ApplicationStatus[]>([]);
+  const [applicantLanguage, setApplicantLanguage] = useState("");
+  const [applicantSort, setApplicantSort] = useState<ApplicantSort>("newest");
 
   const [closingJobId, setClosingJobId] = useState<number | null>(null);
   const applicantRequestId = useRef(0);
+  const handledNotification = useRef<NotificationTarget | null>(null);
+  const scrolledNotification = useRef<NotificationTarget | null>(null);
   const resumeRequestId = useRef(0);
 
   // Status feedback scoped per application: { [applicationId]: { type: 'success' | 'error', message: string } }
@@ -247,6 +255,9 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
       }
 
       setSelectedJobId(jobId);
+      setApplicantStatuses([]);
+      setApplicantLanguage("");
+      setApplicantSort("newest");
       setApplicants([]);
       setApplicantsError("");
       setApplicantsLoading(true);
@@ -285,26 +296,39 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
   // that job's applicants panel so the notification lands on the relevant
   // application instead of the generic dashboard.
   useEffect(() => {
-    if (!notificationTarget?.jobId) return;
+    if (!notificationTarget?.jobId || handledNotification.current === notificationTarget) return;
 
-    if (selectedJobId !== notificationTarget.jobId) {
-      let active = true;
-      queueMicrotask(() => {
-        if (active) void handleViewApplicants(notificationTarget.jobId);
-      });
-      return () => {
-        active = false;
-      };
-    }
-  }, [handleViewApplicants, notificationTarget?.jobId, selectedJobId]);
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      handledNotification.current = notificationTarget;
+      if (selectedJobId !== notificationTarget.jobId) {
+        void handleViewApplicants(notificationTarget.jobId);
+      } else {
+        setApplicantStatuses([]);
+        setApplicantLanguage("");
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [handleViewApplicants, notificationTarget, selectedJobId]);
 
   useEffect(() => {
-    if (!notificationTarget?.applicationId || selectedJobId !== notificationTarget.jobId) return;
+    if (
+      !notificationTarget?.applicationId ||
+      selectedJobId !== notificationTarget.jobId ||
+      scrolledNotification.current === notificationTarget
+    )
+      return;
     const target = document.querySelector(
       `[data-application-id="${notificationTarget.applicationId}"]`,
     );
-    target?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [notificationTarget?.applicationId, notificationTarget?.jobId, selectedJobId, applicants]);
+    if (target) {
+      scrolledNotification.current = notificationTarget;
+      target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [notificationTarget, selectedJobId, applicants, applicantStatuses, applicantLanguage]);
 
   async function handleOpenResumeModal(jobId: number, application: RecruiterApplication) {
     const requestId = ++resumeRequestId.current;
@@ -413,6 +437,32 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
       setUpdatingApplicationId(null);
     }
   }
+
+  const languageQuery = applicantLanguage.trim().toLowerCase();
+  const visibleApplicants = applicants
+    .filter(
+      (application) =>
+        (applicantStatuses.length === 0 || applicantStatuses.includes(application.status)) &&
+        (!languageQuery ||
+          application.languages?.some(({ language }) =>
+            language.toLowerCase().includes(languageQuery),
+          )),
+    )
+    .sort((a, b) => {
+      const dateOrder = Date.parse(a.applied_at) - Date.parse(b.applied_at) || a.id - b.id;
+      const pipelineOrder =
+        APPLICATION_STATUSES.indexOf(a.status) - APPLICATION_STATUSES.indexOf(b.status);
+      switch (applicantSort) {
+        case "oldest":
+          return dateOrder;
+        case "pipeline":
+          return pipelineOrder || dateOrder;
+        case "reverse-pipeline":
+          return -pipelineOrder || -dateOrder;
+        default:
+          return -dateOrder;
+      }
+    });
 
   return (
     <div className="flex flex-col gap-6">
@@ -712,15 +762,93 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                       </p>
                     )}
 
+                    {applicants.length > 0 && (
+                      <div className="mb-3 flex flex-wrap items-end gap-3 rounded-lg border bg-muted/40 p-3">
+                        <fieldset className="min-w-0 basis-full">
+                          <legend className="mb-1 text-xs font-medium">Filter by status</legend>
+                          <div className="flex flex-wrap gap-1.5">
+                            {APPLICATION_STATUSES.map((status) => {
+                              const selected = applicantStatuses.includes(status);
+                              return (
+                                <Button
+                                  key={status}
+                                  type="button"
+                                  size="sm"
+                                  variant={selected ? "default" : "outline"}
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    setApplicantStatuses((previous) =>
+                                      selected
+                                        ? previous.filter((item) => item !== status)
+                                        : [...previous, status],
+                                    );
+                                  }}
+                                >
+                                  {status}
+                                </Button>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium">
+                          Filter by language
+                          <Input
+                            value={applicantLanguage}
+                            maxLength={80}
+                            onChange={(event) => setApplicantLanguage(event.target.value)}
+                            placeholder="e.g. French"
+                          />
+                        </label>
+                        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium">
+                          Sort applicants
+                          <select
+                            className="h-8 max-w-full rounded-lg border border-input bg-control px-2.5 text-sm focus-visible:focus-ring"
+                            value={applicantSort}
+                            onChange={(event) => {
+                              const value = applicantSortOptions.find(
+                                (option) => option === event.target.value,
+                              );
+                              if (value) setApplicantSort(value);
+                            }}
+                          >
+                            <option value="newest">Newest applications</option>
+                            <option value="oldest">Oldest applications</option>
+                            <option value="pipeline">Pipeline: Applied first</option>
+                            <option value="reverse-pipeline">Pipeline: Rejected first</option>
+                          </select>
+                        </label>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setApplicantStatuses([]);
+                            setApplicantLanguage("");
+                            setApplicantSort("newest");
+                          }}
+                        >
+                          Reset applicant filters
+                        </Button>
+                        <p aria-live="polite" className="basis-full text-xs text-muted-foreground">
+                          Showing {visibleApplicants.length} of {applicants.length}
+                        </p>
+                      </div>
+                    )}
+
                     {!applicantsLoading && !applicantsError && applicants.length === 0 && (
                       <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
                         No applicants yet.
                       </p>
                     )}
 
-                    {!applicantsLoading && !applicantsError && applicants.length > 0 && (
+                    {applicants.length > 0 && visibleApplicants.length === 0 && (
+                      <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
+                        No applicants match these filters.
+                      </p>
+                    )}
+                    {!applicantsLoading && !applicantsError && visibleApplicants.length > 0 && (
                       <div className="max-h-80 overflow-y-auto divide-y divide-border rounded-md border bg-card text-card-foreground">
-                        {applicants.map((application) => (
+                        {visibleApplicants.map((application) => (
                           <div
                             key={application.id}
                             data-application-id={application.id}

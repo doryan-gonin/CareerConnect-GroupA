@@ -26,6 +26,7 @@ def emit() -> None:
 # Require object ownership and forbid extra privileges, not only missing grants.
 _ROLE_CHECK = text("""
 SELECT current_user = 'careerconnect'
+   AND current_setting('session_replication_role') = 'origin'
    AND current_database() = 'careerconnect'
    AND current_schema() = 'public'
    AND current_setting('search_path') = 'public'
@@ -124,8 +125,21 @@ SELECT EXISTS (
       AND c.confkey = ARRAY[target.attnum]
     WHERE c.conrelid = 'public.application'::regclass AND c.contype = 'f'
       AND c.confrelid = 'public."user"'::regclass AND target.attname = 'id'
-      AND source.attname = 'updated_by_id' AND c.convalidated AND NOT c.condeferrable
+      AND source.attname = 'updated_by_id' AND c.convalidated AND c.conenforced AND NOT c.condeferrable
       AND c.confupdtype = 'a' AND c.confdeltype = 'a' AND c.confmatchtype = 's'
+      AND 4 = (
+          SELECT count(DISTINCT p.proname) FROM pg_trigger t
+          JOIN pg_proc p ON p.oid = t.tgfoid AND p.pronamespace = 'pg_catalog'::regnamespace
+          WHERE t.tgconstraint = c.oid AND t.tgisinternal AND NOT t.tgdeferrable
+            AND t.tgenabled IN ('O', 'A')
+            AND ((t.tgrelid = c.conrelid AND t.tgconstrrelid = c.confrelid AND (
+                (t.tgtype = 5 AND p.proname = 'RI_FKey_check_ins') OR
+                (t.tgtype = 17 AND p.proname = 'RI_FKey_check_upd')
+            )) OR (t.tgrelid = c.confrelid AND t.tgconstrrelid = c.conrelid AND (
+                (t.tgtype = 9 AND p.proname = 'RI_FKey_noaction_del') OR
+                (t.tgtype = 17 AND p.proname = 'RI_FKey_noaction_upd')
+            )))
+      )
 )
 """)
 
@@ -182,16 +196,21 @@ def validate() -> None:
                     )
             recruiter_columns = {
                 "profile": ("company_name", "job_title", "location", "bio"),
-                "application": ("updated_by_id",),
+                "application": ("updated_by_id", "attributed_at"),
             }
             for name in recruiter_columns.get(table.name, ()):
                 entry = columns[name]
                 actual_type = entry["type"]
-                type_ok = (
-                    isinstance(actual_type, VARCHAR) and actual_type.length is None
-                    if table.name == "profile"
-                    else isinstance(actual_type, INTEGER)
-                )
+                if name == "attributed_at":
+                    type_ok = (
+                        isinstance(actual_type, TIMESTAMP)
+                        and actual_type.timezone
+                        and actual_type.precision is None
+                    )
+                elif table.name == "profile":
+                    type_ok = isinstance(actual_type, VARCHAR) and actual_type.length is None
+                else:
+                    type_ok = isinstance(actual_type, INTEGER)
                 if not type_ok or not entry["nullable"] or entry["default"] is not None:
                     raise SchemaError(
                         f"PostgreSQL recruiter profile schema mismatch for {table.name}.{name}"
@@ -210,7 +229,7 @@ def validate() -> None:
             )
         if not conn.execute(_ATTRIBUTION_FK_CHECK).scalar_one():
             raise SchemaError(
-                "PostgreSQL attribution must reference user.id with a validated no-action foreign key"
+                "PostgreSQL attribution requires an enforced and validated no-action foreign key to user.id"
             )
 
 

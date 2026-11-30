@@ -20,6 +20,7 @@ from backend.models import (
 from backend.services.notification_service import notify_status_change
 from backend.services.recruiter_profile_service import (
     application_attribution,
+    attributed_recruiter_id,
     get_recruiter_profiles,
     recruiter_display_name,
 )
@@ -33,7 +34,9 @@ def _application_detail(
     return ApplicationDetailResponse.model_validate(
         {
             **application.model_dump(),
-            **application_attribution(application.updated_by_id, updater, job.company_name),
+            **application_attribution(
+                attributed_recruiter_id(application), updater, job.company_name
+            ),
             "resume_name": resume.file_name if resume else None,
             "job_title": job.title,
             "company_name": job.company_name,
@@ -76,10 +79,15 @@ def list_my_applications(
     results = session.exec(statement).all()
 
     profiles = get_recruiter_profiles(
-        session, {app.updated_by_id for app, _, _ in results if app.updated_by_id is not None}
+        session,
+        {
+            recruiter_id
+            for app, _, _ in results
+            if (recruiter_id := attributed_recruiter_id(app)) is not None
+        },
     )
     return [
-        _application_detail(app, job, resume, profiles.get(app.updated_by_id))
+        _application_detail(app, job, resume, profiles.get(attributed_recruiter_id(app)))
         for app, job, resume in results
     ]
 
@@ -118,7 +126,7 @@ def get_application(
     resume = session.get(Resume, application.resume_id) if application.resume_id else None
     if resume and resume.user_id != application.applicant_id:
         resume = None
-    updater_id = application.updated_by_id
+    updater_id = attributed_recruiter_id(application)
     profiles = get_recruiter_profiles(session, {updater_id} if updater_id is not None else set())
     return _application_detail(application, job, resume, profiles.get(updater_id))
 
@@ -180,6 +188,7 @@ def update_application_status(
     if old_status != payload.status:
         application.status = payload.status
         application.updated_at = datetime.now(timezone.utc)
+        application.attributed_at = application.updated_at
         application.updated_by_id = current_user.id
         session.add(application)
         notify_status_change(
@@ -191,7 +200,7 @@ def update_application_status(
             updated_by_name=recruiter_display_name(current_user.profile),
         )
 
-    updater_id = application.updated_by_id
+    updater_id = attributed_recruiter_id(application)
     profiles = get_recruiter_profiles(session, {updater_id} if updater_id is not None else set())
     response = ApplicationResponse.model_validate(
         {
