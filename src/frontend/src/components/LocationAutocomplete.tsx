@@ -1,3 +1,4 @@
+import { ArrowUpDown, MapPin, X } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { CANONICAL_LOCATIONS } from "../constants/jobs";
 import type { ChangeEvent, KeyboardEvent } from "react";
@@ -184,9 +185,10 @@ export default function LocationAutocomplete({
               onChange("");
               inputRef.current?.focus();
             }}
+            aria-label="Clear location"
             title="Clear location"
           >
-            ✕
+            <X aria-hidden="true" />
           </Button>
         )}
       </div>
@@ -231,7 +233,7 @@ export default function LocationAutocomplete({
                     }`}
                   >
                     <span className="flex items-center gap-1.5">
-                      <span aria-hidden="true">📍</span>
+                      <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
                       <span>{renderHighlighted(loc.name, value)}</span>
                     </span>
 
@@ -248,7 +250,11 @@ export default function LocationAutocomplete({
 
           {/* Quick Tip Footer */}
           <div className="border-t mt-1 px-2.5 py-1 text-[10px] text-muted-foreground flex flex-wrap items-center justify-between gap-x-2">
-            <span>↑↓ to navigate · Enter to select</span>
+            <span>
+              <ArrowUpDown aria-hidden="true" className="mr-0.5 inline-block size-2.5" />
+              <span className="sr-only">Up and Down arrow keys </span>
+              to navigate · Enter to select
+            </span>
             <span>Accents & aliases supported</span>
           </div>
         </div>

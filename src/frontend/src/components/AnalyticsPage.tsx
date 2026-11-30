@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import AnalyticsBarChart from "./AnalyticsBarChart";
 import AnalyticsCard from "./AnalyticsCard";
 import ApplicationsSection from "./ApplicationsSection";
@@ -138,7 +139,7 @@ function AnalyticsPage({ token, onBack }: { token: string; onBack: () => void })
           </p>
         </div>
         <Button type="button" variant="link" onClick={onBack} className="px-0">
-          ← Back to dashboard
+          <ArrowLeft aria-hidden="true" className="size-3.5" /> Back to dashboard
         </Button>
       </div>
 

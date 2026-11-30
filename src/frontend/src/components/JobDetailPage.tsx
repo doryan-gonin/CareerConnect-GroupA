@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useState, useEffect } from "react";
 import { getJobById } from "../api/jobs";
 import { getMyApplications, submitApplication } from "../api/applications";
@@ -148,7 +149,7 @@ function JobDetailPage({
             }}
             className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-primary hover:underline"
           >
-            ← Back to Jobs
+            <ArrowLeft aria-hidden="true" className="size-3.5" /> Back to Jobs
           </a>
         </div>
       )}

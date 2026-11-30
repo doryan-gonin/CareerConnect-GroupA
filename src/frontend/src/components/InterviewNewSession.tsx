@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getMyApplications } from "../api/applications";
 import { createInterviewSession } from "../api/interview";
@@ -63,7 +64,7 @@ function InterviewNewSession({ token, onBack, onBrowseJobs, onCreated }: Intervi
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-4">
       <Button type="button" variant="link" onClick={onBack} className="self-start px-0">
-        ← Back to sessions
+        <ArrowLeft aria-hidden="true" className="size-3.5" /> Back to sessions
       </Button>
       <Card>
         <CardHeader className="border-b">
