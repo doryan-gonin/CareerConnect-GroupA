@@ -4,6 +4,7 @@ import { createJob } from '../api/jobs'
 import SliderNumberInput from './SliderNumberInput'
 import MarkdownEditor from './MarkdownEditor'
 import LocationAutocomplete from './LocationAutocomplete'
+import { fromDateTimeLocalInput, validateFutureDeadline } from '../utils/deadline'
 import {
   JOB_TYPES,
   JOB_SCHEDULES,
@@ -24,6 +25,7 @@ const initialForm = {
   max_hours_per_week: 40,
   salary_min: '',
   salary_max: '',
+  deadline: '',
 }
 
 export default function CreateJobForm({ token, onCreated, onCancel }) {
@@ -79,6 +81,13 @@ export default function CreateJobForm({ token, onCreated, onCancel }) {
         form.salary_max === '' || form.salary_max == null
           ? null
           : Number(form.salary_max),
+      deadline: fromDateTimeLocalInput(form.deadline),
+    }
+
+    const deadlineError = validateFutureDeadline(payload.deadline)
+    if (deadlineError) {
+      setError(deadlineError)
+      return
     }
 
     if (
@@ -310,6 +319,22 @@ export default function CreateJobForm({ token, onCreated, onCancel }) {
             placeholder="Optional"
           />
         </div>
+      </div>
+
+      {/* Row 7: Application Deadline */}
+      <div className="mt-5 border-t border-gray-100 pt-4">
+        <label className="block max-w-xs">
+          <span className="mb-1 block text-xs font-medium text-gray-700">
+            Application Deadline <span className="text-[11px] font-normal text-gray-400">(Optional)</span>
+          </span>
+          <input
+            type="datetime-local"
+            name="deadline"
+            value={form.deadline}
+            onChange={handleChange}
+            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+          />
+        </label>
       </div>
 
       {error && <p role="alert" className="mt-4 rounded-md bg-red-50 p-2.5 text-xs text-red-700">{error}</p>}

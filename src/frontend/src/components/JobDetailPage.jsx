@@ -4,6 +4,7 @@ import { getMyApplications } from '../api/applications'
 import ApplicationForm from './ApplicationForm'
 import ApplicationStatusBadge from './ApplicationStatusBadge'
 import MarkdownView from './MarkdownView'
+import { formatDeadline, isDeadlineApproaching } from '../utils/deadline'
 
 function formatSalary(min, max) {
   if (min && max) {
@@ -109,6 +110,8 @@ function JobDetailPage({
   const salaryDisplay = job ? formatSalary(job.salary_min, job.salary_max) : null
   const hoursDisplay = job ? formatHours(job.min_hours_per_week, job.max_hours_per_week) : null
   const postedDisplay = job ? formatDate(job.posted_at) : null
+  const deadlineDisplay = job ? formatDeadline(job.deadline) : null
+  const deadlineApproaching = job ? isDeadlineApproaching(job.deadline) : false
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -273,6 +276,19 @@ function JobDetailPage({
                 <p className="text-xs font-medium text-gray-500">Category</p>
                 <p className="text-sm font-semibold text-gray-900">{job.category || '—'}</p>
               </div>
+              {deadlineDisplay && (
+                <div>
+                  <p className="text-xs font-medium text-gray-500">Application Deadline</p>
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-gray-900">
+                    <span>{deadlineDisplay}</span>
+                    {deadlineApproaching && (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                        Closing soon
+                      </span>
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Description */}

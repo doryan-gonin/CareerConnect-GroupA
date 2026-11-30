@@ -61,3 +61,31 @@ test('recruiter can create and edit a job posting', async ({ page, request }) =>
   await expect(postingCard(page, `${title} Updated`)).toBeVisible()
   await expect(posting).toHaveCount(0)
 })
+
+test('recruiter can set, view, and clear a job application deadline', async ({ page, request }) => {
+  await loginViaUi(page, await createUser(request, { isRecruiter: true }))
+  await page.getByRole('button', { name: '+ Create Job', exact: true }).click()
+  const form = page.locator('form').filter({
+    has: page.getByRole('heading', { name: 'Create Job Posting', exact: true }),
+  })
+  const title = `Deadline E2E Job ${randomUUID()}`
+  const futureDate = new Date(Date.now() + 36 * 60 * 60 * 1000)
+  const pad = (n) => String(n).padStart(2, '0')
+  const deadlineInputValue = `${futureDate.getFullYear()}-${pad(futureDate.getMonth() + 1)}-${pad(futureDate.getDate())}T${pad(futureDate.getHours())}:${pad(futureDate.getMinutes())}`
+
+  await form.getByLabel('Job Title', { exact: true }).fill(title)
+  await form.getByLabel('Company Name', { exact: true }).fill('Deadline Corp')
+  await form.getByLabel('Location', { exact: true }).fill('Montreal, QC')
+  await form.getByPlaceholder(/Describe the responsibilities/).fill('Handle deadline-sensitive work.')
+  await form.getByLabel(/Application Deadline/).fill(deadlineInputValue)
+  await form.getByRole('button', { name: 'Publish Job', exact: true }).click()
+
+  const posting = postingCard(page, title)
+  await expect(posting).toBeVisible()
+  await expect(posting).not.toContainText('No deadline')
+
+  await posting.getByRole('button', { name: 'Edit Job', exact: true }).click()
+  await posting.getByRole('button', { name: 'Clear deadline', exact: true }).click()
+  await posting.getByRole('button', { name: 'Save Changes', exact: true }).click()
+  await expect(posting).toContainText('No deadline')
+})

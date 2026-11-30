@@ -27,3 +27,7 @@ AI_API_BASE_URL: str | None = os.getenv("AI_API_BASE_URL")
 AI_MODEL: str | None = os.getenv("AI_MODEL")
 AI_MOCK_MODE: bool = os.getenv("AI_MOCK_MODE", "false").lower() in ("true", "1")
 AI_SUGGESTIONS_CACHE_TTL_MINUTES: int = int(os.getenv("AI_SUGGESTIONS_CACHE_TTL_MINUTES", "360"))
+
+# Job Deadline Reminders & Auto-Archiving
+JOB_DEADLINE_REMINDER_HOURS: int = int(os.getenv("JOB_DEADLINE_REMINDER_HOURS", "48"))
+JOB_DEADLINE_SWEEP_INTERVAL_SECONDS: int = int(os.getenv("JOB_DEADLINE_SWEEP_INTERVAL_SECONDS", "300"))

@@ -37,7 +37,7 @@ test('invalid credentials stay on login with feedback', async ({ page, request }
 
 test('candidate navigation supports interview, analytics and browser back', async ({ page, request }) => {
   await loginViaUi(page, await createUser(request))
-  await page.getByRole('link', { name: 'Interview Prep', exact: true }).click()
+  await page.getByRole('link', { name: 'AI Interview Prep', exact: true }).click()
   await expect(page).toHaveURL('/interview')
   await expect(page.getByRole('heading', { name: 'Interview Prep', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
@@ -50,7 +50,7 @@ test('candidate navigation supports interview, analytics and browser back', asyn
 
 test('recruiters cannot open candidate-only routes', async ({ page, request }) => {
   await loginViaUi(page, await createUser(request, { isRecruiter: true }))
-  await expect(page.getByRole('link', { name: 'Interview Prep' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'AI Interview Prep' })).toHaveCount(0)
   for (const path of ['/interview', '/analytics']) {
     await page.goto(path)
     await expect(page).toHaveURL('/dashboard')
