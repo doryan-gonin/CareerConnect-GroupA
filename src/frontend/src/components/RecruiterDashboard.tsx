@@ -8,6 +8,7 @@ import {
   getApplicantResume,
   updateApplicantStatus,
 } from "../api/jobs";
+import ActionConfirmationDialog from "./ActionConfirmationDialog";
 import CreateJobForm from "./CreateJobForm";
 import ApplicantDetailsDialog from "./ApplicantDetailsDialog";
 import ProfileSection from "./ProfileSection";
@@ -36,6 +37,7 @@ import { Skeleton } from "./ui/skeleton";
 
 type Props = { token: string; notificationTarget?: NotificationTarget | null };
 type Feedback = { type: "success" | "error"; message: string };
+type PostingAction = { job: Job; trigger: HTMLButtonElement };
 const applicantSortOptions = ["newest", "oldest", "pipeline", "reverse-pipeline"] as const;
 type ApplicantSort = (typeof applicantSortOptions)[number];
 type ResumeModalState = {
@@ -53,8 +55,6 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
   const [showProfile, setShowProfile] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [actionError, setActionError] = useState("");
-
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingJobId, setEditingJobId] = useState<number | null>(null);
 
@@ -66,7 +66,8 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
   const [applicantLanguage, setApplicantLanguage] = useState("");
   const [applicantSort, setApplicantSort] = useState<ApplicantSort>("newest");
 
-  const [closingJobId, setClosingJobId] = useState<number | null>(null);
+  const [postingAction, setPostingAction] = useState<PostingAction | null>(null);
+  const postingsHeadingRef = useRef<HTMLHeadingElement>(null);
   const applicantRequestId = useRef(0);
   const handledNotification = useRef<NotificationTarget | null>(null);
   const scrolledNotification = useRef<NotificationTarget | null>(null);
@@ -151,7 +152,6 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
       ...previous,
     ]);
     setShowCreateForm(false);
-    setActionError("");
   }
 
   // Replace an edited job with the updated backend record.
@@ -161,7 +161,6 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
     );
 
     setEditingJobId(null);
-    setActionError("");
   }
 
   function handleEditClick(jobId: number) {
@@ -170,73 +169,24 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
     setShowCreateForm(false);
   }
 
-  // Close a job using the existing DELETE endpoint.
-  async function handleCloseJob(job: Job) {
-    if (!job.is_active || closingJobId !== null) {
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Close "${job.title}"?\n\n` +
-        "The posting will become inactive, but its record " +
-        "and applications will be preserved.",
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    setActionError("");
-    setClosingJobId(job.id);
-
+  async function handlePostingAction(job: Job) {
     try {
-      await closeJob(token, job.id);
-
-      setJobs((previous) =>
-        previous.map((item) => (item.id === job.id ? { ...item, is_active: false } : item)),
-      );
-
-      if (editingJobId === job.id) {
-        setEditingJobId(null);
+      if (job.is_active) {
+        await closeJob(token, job.id);
+        setJobs((previous) =>
+          previous.map((item) => (item.id === job.id ? { ...item, is_active: false } : item)),
+        );
+        setEditingJobId((current) => (current === job.id ? null : current));
+      } else {
+        const updatedJob = await reopenJob(token, job.id);
+        setJobs((previous) =>
+          previous.map((item) => (item.id === job.id ? { ...item, ...updatedJob } : item)),
+        );
       }
-    } catch (err) {
-      setActionError(
-        `Could not close "${job.title}": ${err instanceof Error ? err.message : "Unknown error"}`,
-      );
-    } finally {
-      setClosingJobId(null);
-    }
-  }
-
-  async function handleReopenJob(job: Job) {
-    if (job.is_active || closingJobId !== null) {
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Reopen "${job.title}"?\n\n` +
-        "The posting will become active and visible to candidates again.",
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    setActionError("");
-    setClosingJobId(job.id);
-
-    try {
-      const updatedJob = await reopenJob(token, job.id);
-
-      setJobs((previous) =>
-        previous.map((item) => (item.id === job.id ? { ...item, ...updatedJob } : item)),
-      );
-    } catch (err) {
-      setActionError(
-        `Could not reopen "${job.title}": ${err instanceof Error ? err.message : "Unknown error"}`,
-      );
-    } finally {
-      setClosingJobId(null);
+    } catch (cause) {
+      const action = job.is_active ? "close" : "reopen";
+      const reason = cause instanceof Error ? cause.message : "Unknown error";
+      throw new Error(`Could not ${action} "${job.title}": ${reason}`, { cause });
     }
   }
 
@@ -521,18 +471,13 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
       <RecruiterStats total={jobs.length} active={activeJobs.length} closed={closedJobs.length} />
 
-      {/* Global action errors */}
-      {actionError && (
-        <Alert variant="destructive">
-          <AlertDescription>{actionError}</AlertDescription>
-        </Alert>
-      )}
-
       {/* Job postings */}
       <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
           <div>
-            <h2 className="text-lg font-medium">My Job Postings</h2>
+            <h2 ref={postingsHeadingRef} tabIndex={-1} className="text-lg font-medium">
+              My Job Postings
+            </h2>
             <span className="text-xs text-muted-foreground">
               {jobs.length} {jobs.length === 1 ? "posting" : "postings"}
             </span>
@@ -682,25 +627,18 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                     {expandedDescJobId === job.id ? "Hide Description" : "View Description"}
                   </button>
 
-                  {job.is_active ? (
-                    <button
-                      type="button"
-                      onClick={() => handleCloseJob(job)}
-                      disabled={closingJobId !== null}
-                      className="rounded-md border border-destructive-border bg-destructive-surface px-3 py-1.5 text-xs sm:text-sm font-medium text-destructive transition hover:bg-destructive-hover focus-visible:focus-ring disabled:opacity-50"
-                    >
-                      {closingJobId === job.id ? "Closing…" : "Close Job"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleReopenJob(job)}
-                      disabled={closingJobId !== null}
-                      className="rounded-md border border-success-border bg-success-surface px-3 py-1.5 text-xs sm:text-sm font-medium text-success transition hover:bg-success-hover focus-visible:focus-ring disabled:opacity-50"
-                    >
-                      {closingJobId === job.id ? "Reopening…" : "Reopen Job"}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={(event) => setPostingAction({ job, trigger: event.currentTarget })}
+                    className={`rounded-md border px-3 py-1.5 text-xs sm:text-sm font-medium transition focus-visible:focus-ring ${
+                      job.is_active
+                        ? "border-destructive-border bg-destructive-surface text-destructive hover:bg-destructive-hover"
+                        : "border-success-border bg-success-surface text-success hover:bg-success-hover"
+                    }`}
+                  >
+                    {job.is_active ? "Close Job" : "Reopen Job"}
+                  </button>
                 </div>
 
                 {/* Expanded Job Description preview */}
@@ -989,6 +927,25 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
             </article>
           ))}
       </section>
+
+      {postingAction && (
+        <ActionConfirmationDialog
+          title={`${postingAction.job.is_active ? "Close" : "Reopen"} "${postingAction.job.title}"?`}
+          description={
+            postingAction.job.is_active
+              ? "The posting will become inactive, but its record and applications will be preserved."
+              : "The posting will become active and visible to candidates again."
+          }
+          actionLabel={postingAction.job.is_active ? "Close Job" : "Reopen Job"}
+          pendingLabel={postingAction.job.is_active ? "Closing…" : "Reopening…"}
+          variant={postingAction.job.is_active ? "destructive" : "default"}
+          onConfirm={() => handlePostingAction(postingAction.job)}
+          onDismiss={() => setPostingAction(null)}
+          returnFocus={() =>
+            postingAction.trigger.isConnected ? postingAction.trigger : postingsHeadingRef.current
+          }
+        />
+      )}
 
       {/* In-app Resume Viewer Modal */}
       <ResumeViewerModal
