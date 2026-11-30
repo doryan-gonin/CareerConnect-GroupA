@@ -4,7 +4,7 @@ import { API, createApplication, createJob, createUser, jobCard, json, loginViaU
 // The analytics API interprets date ranges in UTC.
 test.use({ timezoneId: 'UTC', locale: 'en-US' })
 
-const interviewPrep = (page) => page.getByRole('link', { name: 'Interview Prep', exact: true }).click()
+const interviewPrep = (page) => page.getByRole('link', { name: 'AI Interview Prep', exact: true }).click()
 const analytics = (page) => page.getByRole('button', { name: 'View analytics', exact: true }).click()
 
 async function sendAnswer(page, answer) {
