@@ -19,6 +19,7 @@ if not getenv("DATABASE_URL"):
 from backend.config import AI_API_BASE_URL, AI_API_KEY, AI_MOCK_MODE, AI_MODEL
 from backend.database import engine
 from backend.main import app as backend
+from backend.services.deadline_service import deadline_scheduler
 from deploy.postgres_schema import validate as validate_postgres_schema
 
 shipyard = getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1"
@@ -72,8 +73,11 @@ async def app(scope: Scope, receive: Receive, send: Send) -> None:
                 {"type": "lifespan.startup.failed", "message": "PostgreSQL schema validation failed"}
             )
             return
-        await send({"type": "lifespan.startup.complete"})
-        await receive()
+        # Shipyard opts in only after rehearsing rollback to the old enum reader.
+        enabled = getenv("JOB_DEADLINE_SWEEP_ENABLED", "").lower() in ("true", "1")
+        async with deadline_scheduler(enabled=enabled):
+            await send({"type": "lifespan.startup.complete"})
+            await receive()
         await send({"type": "lifespan.shutdown.complete"})
         return
     if scope["type"] != "http":

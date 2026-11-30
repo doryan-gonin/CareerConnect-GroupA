@@ -1,17 +1,22 @@
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import ColumnElement
-from sqlmodel import Session, col, or_, select
+from sqlalchemy import ColumnElement, text, update
+from sqlmodel import Session, and_, col, or_, select
 
 from backend.config import (
     JOB_DEADLINE_REMINDER_HOURS,
     JOB_DEADLINE_SWEEP_INTERVAL_SECONDS,
 )
 from backend.database import engine
-from backend.models import Application, Job, SavedJob
-from backend.services.notification_service import notify_job_deadline_approaching
+from backend.models import Application, Job, Notification, NotificationType, SavedJob
+from backend.services.notification_service import (
+    DEADLINE_REFERENCE_PREFIX,
+    deadline_reminder_reference,
+    notify_job_deadline_approaching,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,58 +67,76 @@ def process_job_deadlines(
     reference_utc = as_utc(now) if now is not None else utc_now()
     hours = JOB_DEADLINE_REMINDER_HOURS if reminder_hours is None else reminder_hours
 
-    expired_jobs = session.exec(
-        select(Job).where(
-            Job.is_active == True,
-            col(Job.deadline).is_not(None),
-            col(Job.deadline) <= reference_utc,
-        )
-    ).all()
+    postgres = session.get_bind().dialect.name == "postgresql"
+    if postgres:
+        # Bound contention with API writers and serialize sweeps across workers
+        # without requiring another service, table, or database grant.
+        session.exec(text("SET LOCAL lock_timeout = '2s'"))
+        session.exec(text("SET LOCAL statement_timeout = '5s'"))
+        if not session.exec(text("SELECT pg_try_advisory_xact_lock(677114, 1)")).scalar_one():
+            return {"archived": 0, "notified": 0}
 
-    archived_count = 0
-    for job in expired_jobs:
-        job.is_active = False
-        session.add(job)
-        archived_count += 1
+    # An atomic update rechecks the deadline if a concurrent edit wins the row.
+    archived_count = session.exec(
+        update(Job)
+        .where(Job.is_active == True, col(Job.deadline) <= reference_utc)
+        .values(is_active=False)
+    ).rowcount
 
     notified_count = 0
     if hours > 0:
         window_end = reference_utc + timedelta(hours=hours)
-        approaching_rows = session.exec(
+        approaching = (
             select(SavedJob, Job)
             .join(Job, Job.id == SavedJob.job_id)
             .where(
                 Job.is_active == True,
-                col(Job.deadline).is_not(None),
                 col(Job.deadline) > reference_utc,
                 col(Job.deadline) <= window_end,
+                col(SavedJob.deadline_notified_for).is_distinct_from(Job.deadline),
             )
-        ).all()
-
+        )
+        if postgres:
+            # Keep the deadline and saved row stable. The job lock also orders
+            # the sweep against an application insert's foreign-key lock.
+            approaching = approaching.with_for_update(of=(SavedJob, Job))
+        approaching_rows = session.exec(approaching).all()
         if approaching_rows:
-            job_ids = {job.id for _, job in approaching_rows if job.id is not None}
-            applied_pairs = set(
-                session.exec(
-                    select(Application.job_id, Application.applicant_id).where(
-                        col(Application.job_id).in_(job_ids)
-                    )
-                ).all()
-            )
-
+            # At PostgreSQL's default READ COMMITTED this is a new snapshot,
+            # including applications that committed while we waited for locks.
+            job_ids = {job.id for _, job in approaching_rows}
+            applied_pairs = set(session.exec(
+                select(Application.job_id, Application.applicant_id).where(
+                    col(Application.job_id).in_(job_ids)
+                )
+            ).all())
+            retained = set(session.exec(
+                select(Notification.reference_id, Notification.user_id, Notification.reference_type)
+                .join(SavedJob, and_(
+                    SavedJob.job_id == Notification.reference_id,
+                    SavedJob.user_id == Notification.user_id,
+                ))
+                .where(
+                    col(SavedJob.job_id).in_(job_ids),
+                    col(Notification.reference_type).startswith(DEADLINE_REFERENCE_PREFIX),
+                    # The rollback preserves the reference but converts its type.
+                    col(Notification.notification_type).in_(
+                        (NotificationType.DEADLINE_APPROACHING, NotificationType.SYSTEM)
+                    ),
+                )
+            ).all())
             for saved_job, job in approaching_rows:
                 if (job.id, saved_job.user_id) in applied_pairs:
                     continue
-                if (
-                    saved_job.deadline_notified_for is not None
-                    and job.deadline is not None
-                    and as_utc(saved_job.deadline_notified_for) == as_utc(job.deadline)
-                ):
-                    continue
-                notify_job_deadline_approaching(session=session, saved_job=saved_job, job=job)
-                notified_count += 1
+                deadline = as_utc(job.deadline)
+                if (job.id, saved_job.user_id, deadline_reminder_reference(deadline)) in retained:
+                    # Resaving lost the marker; restore it from the retained reminder.
+                    saved_job.deadline_notified_for = deadline
+                else:
+                    notify_job_deadline_approaching(session=session, saved_job=saved_job, job=job)
+                    notified_count += 1
 
-    if archived_count > 0 or notified_count > 0:
-        session.commit()
+    session.commit()
 
     return {"archived": archived_count, "notified": notified_count}
 
@@ -124,21 +147,29 @@ def run_deadline_sweep_once() -> dict[str, int]:
         return process_job_deadlines(session)
 
 
-async def deadline_sweep_loop(
-    interval_seconds: int | None = None,
-) -> None:
-    """Periodically archive expired jobs and send approaching-deadline notifications."""
-    interval = max(
-        1,
-        JOB_DEADLINE_SWEEP_INTERVAL_SECONDS
-        if interval_seconds is None
-        else interval_seconds,
-    )
-    while True:
+async def deadline_sweep_loop(stop: asyncio.Event, interval_seconds: int) -> None:
+    """Run immediately, then retry at the configured interval until shutdown."""
+    while not stop.is_set():
         try:
             await asyncio.to_thread(run_deadline_sweep_once)
-        except asyncio.CancelledError:
-            raise
         except Exception:
-            logger.exception("Error while processing job deadlines.")
-        await asyncio.sleep(interval)
+            logger.exception("Error while processing job deadlines; will retry.")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=max(1, interval_seconds))
+        except TimeoutError:
+            pass
+
+
+@asynccontextmanager
+async def deadline_scheduler(*, enabled: bool):
+    """Own the background task without cancelling an in-flight database thread."""
+    if not enabled:
+        yield
+        return
+    stop = asyncio.Event()
+    task = asyncio.create_task(deadline_sweep_loop(stop, JOB_DEADLINE_SWEEP_INTERVAL_SECONDS))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task

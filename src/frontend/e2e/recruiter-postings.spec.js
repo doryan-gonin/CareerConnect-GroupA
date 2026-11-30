@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { createApplication, createJob, createUser, loginViaUi } from './helpers.js'
+import { API, closeJob, createApplication, createJob, createUser, json, loginViaUi, searchJobs } from './helpers.js'
 
 const postingCard = (page, title) => page.getByRole('article').filter({
   has: page.getByRole('heading', { name: title, exact: true }),
@@ -62,13 +62,17 @@ test('recruiter can create and edit a job posting', async ({ page, request }) =>
   await expect(posting).toHaveCount(0)
 })
 
-test('recruiter can set, view, and clear a job application deadline', async ({ page, request }) => {
-  await loginViaUi(page, await createUser(request, { isRecruiter: true }))
+test('recruiter can set, display, sort by, and clear a job application deadline', async ({ page, request }) => {
+  const recruiter = await createUser(request, { isRecruiter: true })
+  await loginViaUi(page, recruiter)
   await page.getByRole('button', { name: '+ Create Job', exact: true }).click()
   const form = page.locator('form').filter({
     has: page.getByRole('heading', { name: 'Create Job Posting', exact: true }),
   })
-  const title = `Deadline E2E Job ${randomUUID()}`
+  const keyword = `Deadline E2E Job ${randomUUID()}`
+  const title = `${keyword} Soon`
+  const laterTitle = `${keyword} Later`
+  const openTitle = `${keyword} Open`
   const futureDate = new Date(Date.now() + 36 * 60 * 60 * 1000)
   const pad = (n) => String(n).padStart(2, '0')
   const deadlineInputValue = `${futureDate.getFullYear()}-${pad(futureDate.getMonth() + 1)}-${pad(futureDate.getDate())}T${pad(futureDate.getHours())}:${pad(futureDate.getMinutes())}`
@@ -81,11 +85,60 @@ test('recruiter can set, view, and clear a job application deadline', async ({ p
   await form.getByRole('button', { name: 'Publish Job', exact: true }).click()
 
   const posting = postingCard(page, title)
-  await expect(posting).toBeVisible()
-  await expect(posting).not.toContainText('No deadline')
+  await expect(posting.getByText('Application Deadline:', { exact: true })).toBeVisible()
+  await createJob(request, recruiter, {
+    title: laterTitle,
+    deadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+  })
+  await createJob(request, recruiter, { title: openTitle })
 
+  await page.goto('/jobs')
+  await searchJobs(page, keyword)
+  const cards = page.getByTestId('job-card').filter({ hasText: keyword })
+  // The deadline-bearing job was created first, so the default newest sort disagrees.
+  await expect(cards.getByRole('heading')).toHaveText([openTitle, laterTitle, title])
+  await page.getByRole('button', { name: /^Order\b/ }).click()
+  await page.getByRole('button', { name: 'Soonest Deadline', exact: true }).click()
+  await expect(cards.getByRole('heading')).toHaveText([title, laterTitle, openTitle])
+  await expect(cards.first().getByText(/^Deadline: /)).toBeVisible()
+  await expect(cards.first().getByText('Closing soon', { exact: true })).toBeVisible()
+
+  await page.goto('/dashboard')
   await posting.getByRole('button', { name: 'Edit Job', exact: true }).click()
+  await expect(posting.getByLabel(/Application Deadline/)).toHaveValue(deadlineInputValue)
   await posting.getByRole('button', { name: 'Clear deadline', exact: true }).click()
   await posting.getByRole('button', { name: 'Save Changes', exact: true }).click()
+  await page.reload()
   await expect(posting).toContainText('No deadline')
+})
+
+test('recruiter can edit a closed posting without replacing its elapsed deadline', async ({ page, request }) => {
+  const recruiter = await createUser(request, { isRecruiter: true })
+  const now = Date.now()
+  const deadline = new Date(now + 24 * 60 * 60 * 1000)
+  deadline.setUTCSeconds(42, 789)
+  const job = await createJob(request, recruiter, { deadline: deadline.toISOString() })
+  await closeJob(request, recruiter, job.id)
+  // Advance only the browser clock, so the form sees an elapsed deadline without
+  // waiting or expiring the real API token. Backend coverage uses past data.
+  await page.clock.setFixedTime(new Date(now + 48 * 60 * 60 * 1000))
+  await loginViaUi(page, recruiter)
+  const posting = postingCard(page, job.title)
+  await expect(posting.getByText('Closed', { exact: true })).toBeVisible()
+  await posting.getByRole('button', { name: 'Edit Job', exact: true }).click()
+  const input = posting.getByLabel(/Application Deadline/)
+  const originalInput = await input.inputValue()
+  const updatedTitle = `${job.title} Edited`
+  await posting.getByLabel('Job Title', { exact: true }).fill(updatedTitle)
+  await input.fill('2020-01-01T12:00')
+  await posting.getByRole('button', { name: 'Save Changes', exact: true }).click()
+  await expect(posting.getByText('Application deadline must be in the future.')).toBeVisible()
+
+  await input.fill(originalInput)
+  await posting.getByRole('button', { name: 'Save Changes', exact: true }).click()
+  await expect(postingCard(page, updatedTitle)).toBeVisible()
+  const jobs = await json(await request.get(`${API}/jobs/mine`, { headers: recruiter.headers }))
+  const edited = jobs.find(({ id }) => id === job.id)
+  expect(edited.deadline).toBe(job.deadline)
+  expect(edited.is_active).toBe(false)
 })

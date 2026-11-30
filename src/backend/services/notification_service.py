@@ -10,6 +10,22 @@ from backend.models import (
     User,
 )
 
+# Store the exact timestamp in a versioned job-reference namespace. The API
+# still exposes these notifications as ordinary job references.
+DEADLINE_REFERENCE_PREFIX = "job:deadline-reminder:v1:"
+
+
+def deadline_reminder_reference(deadline: datetime) -> str:
+    return f"{DEADLINE_REFERENCE_PREFIX}{deadline.astimezone(timezone.utc).isoformat()}"
+
+
+def public_reference_type(notification: Notification) -> str | None:
+    reference = notification.reference_type
+    if reference and reference.startswith(DEADLINE_REFERENCE_PREFIX):
+        return "job"
+    return reference
+
+
 def create_notification(
     session: Session,
     user_id: int,
@@ -115,23 +131,18 @@ def notify_job_deadline_approaching(
     Marks `saved_job.deadline_notified_for` so duplicate reminders are not sent for
     the same deadline.
     """
-    deadline = job.deadline
-    if deadline is not None:
-        deadline_utc = (
-            deadline.replace(tzinfo=timezone.utc)
-            if deadline.tzinfo is None
-            else deadline.astimezone(timezone.utc)
-        )
-        deadline_text = deadline_utc.strftime("%Y-%m-%d %H:%M UTC")
-        message = (
-            f"Your saved job '{job.title}' at {job.company_name} has an application "
-            f"deadline on {deadline_text}."
-        )
-    else:
-        message = (
-            f"Your saved job '{job.title}' at {job.company_name} is approaching its "
-            "application deadline."
-        )
+    if job.deadline is None:
+        raise ValueError("A deadline reminder requires a deadline")
+    deadline_utc = (
+        job.deadline.replace(tzinfo=timezone.utc)
+        if job.deadline.tzinfo is None
+        else job.deadline.astimezone(timezone.utc)
+    )
+    deadline_text = deadline_utc.strftime("%Y-%m-%d %H:%M UTC")
+    message = (
+        f"Your saved job '{job.title}' at {job.company_name} has an application "
+        f"deadline on {deadline_text}."
+    )
 
     notification = create_notification(
         session=session,
@@ -140,15 +151,9 @@ def notify_job_deadline_approaching(
         message=message,
         notification_type=NotificationType.DEADLINE_APPROACHING,
         reference_id=job.id,
-        reference_type="job",
+        reference_type=deadline_reminder_reference(deadline_utc),
     )
-    saved_job.deadline_notified_for = (
-        deadline.replace(tzinfo=timezone.utc)
-        if deadline is not None and deadline.tzinfo is None
-        else deadline.astimezone(timezone.utc)
-        if deadline is not None
-        else None
-    )
+    saved_job.deadline_notified_for = deadline_utc
     session.add(saved_job)
     return notification
 
