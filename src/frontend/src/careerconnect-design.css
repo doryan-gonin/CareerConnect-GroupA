@@ -1,0 +1,124 @@
+/* CareerConnect uses the shared radius scale: compact controls, softer papers.
+ * Passive boundaries use the existing border token; stronger input edges and
+ * the detached focus outline keep distinct roles. Flyouts and modals already
+ * have semantic elevation, so cards and overlays need no accent edge.
+ */
+html:root {
+  --radius: 0.625rem;
+}
+
+:root:not([data-palette]),
+:root[data-palette="plum"] {
+  --primary: #5e23b5;
+  --primary-hover: #4c178f;
+  --secondary: #eee5fa;
+  --accent: #e9dcfa;
+  --ring: #6830b7;
+  --loading: #e4d9ef;
+}
+
+:root.dark:not([data-palette]),
+:root.dark[data-palette="plum"] {
+  --primary: #dbb9ff;
+  --primary-hover: #ead1ff;
+  --secondary: #402958;
+  --accent: #4c3464;
+  --ring: #dfb8ff;
+  --loading: #493757;
+}
+
+:where(
+  [data-slot="card-title"],
+  [data-slot="dialog-title"],
+  [data-slot="alert-dialog-title"],
+  [data-slot="empty-title"]
+) {
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+:where(
+  [data-slot="label"],
+  [data-slot="field-label"],
+  [data-slot="field-legend"],
+  [data-slot="alert-title"],
+  [data-slot="select-label"],
+  [data-slot="combobox-label"],
+  [data-slot="dropdown-menu-label"]
+) {
+  font-weight: 650;
+}
+
+@layer components {
+  /* Set floors rather than replacing sizes; explicit larger utility targets still win. */
+  :where(
+    [data-slot="button"],
+    [data-slot="dropdown-menu-trigger"],
+    [data-slot="dialog-trigger"],
+    [data-slot="alert-dialog-trigger"],
+    [data-slot="alert-dialog-action"],
+    [data-slot="alert-dialog-cancel"],
+    [data-slot="dialog-close"]
+  ) {
+    min-block-size: 1.5rem;
+    min-inline-size: 1.5rem;
+  }
+
+  :where([data-slot="input"], [data-slot="select-trigger"], [data-slot="input-group"]):not(
+    :where([data-size="sm"], [data-slot="combobox-content"] [data-slot="input-group"])
+  ) {
+    min-block-size: 2.5rem;
+  }
+}
+
+:where(
+  [data-slot="button"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-slot="dialog-trigger"],
+  [data-slot="alert-dialog-trigger"],
+  [data-slot="alert-dialog-action"],
+  [data-slot="alert-dialog-cancel"]
+):not(:where([data-slot="input-group"] *)) {
+  letter-spacing: -0.015em;
+}
+
+:where([data-slot="checkbox"], [data-slot="radio-group-item"]) {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+:where([data-slot="slider-track"][data-horizontal]) {
+  block-size: 0.375rem;
+}
+
+:where([data-slot="slider-track"][data-vertical]) {
+  inline-size: 0.375rem;
+}
+
+:where([data-slot="slider-thumb"]) {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+:where([data-slot="badge"]) {
+  letter-spacing: 0.015em;
+}
+
+:where([data-slot="spinner"]) {
+  stroke-width: 2.5;
+}
+
+@media (pointer: coarse) {
+  /* Expand menu rows and confirmation actions, without resizing inline tools. */
+  :where(
+    [data-slot="alert-dialog-action"],
+    [data-slot="alert-dialog-cancel"],
+    [data-slot="select-item"],
+    [data-slot="combobox-item"],
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="dropdown-menu-radio-item"]
+  ) {
+    min-block-size: 2.5rem;
+  }
+}
