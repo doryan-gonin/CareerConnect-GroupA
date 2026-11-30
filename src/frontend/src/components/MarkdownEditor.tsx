@@ -1,3 +1,4 @@
+import { Bold, Code, Heading3, Italic, List, ListOrdered, Quote } from "lucide-react";
 import { useRef, useState } from "react";
 import MarkdownView from "./MarkdownView";
 import { Button } from "./ui/button";
@@ -73,72 +74,75 @@ export default function MarkdownEditor({
         {activeTab === "write" && (
           <div className="flex flex-wrap items-center gap-1">
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               type="button"
               onClick={() => insertFormatting("**", "**", "bold")}
+              aria-label="Bold"
               title="Bold"
-              className="font-bold"
             >
-              B
+              <Bold aria-hidden="true" />
             </Button>
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               type="button"
               onClick={() => insertFormatting("*", "*", "italic")}
+              aria-label="Italic"
               title="Italic"
-              className="font-serif italic"
             >
-              I
+              <Italic aria-hidden="true" />
             </Button>
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               type="button"
               onClick={() => insertFormatting("### ", "", "Heading")}
+              aria-label="Heading"
               title="Heading"
-              className="font-semibold"
             >
-              H3
+              <Heading3 aria-hidden="true" />
             </Button>
             <Separator orientation="vertical" className="mx-1 h-4" />
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               type="button"
               onClick={() => insertFormatting("- ", "", "List item")}
+              aria-label="Bullet List"
               title="Bullet List"
             >
-              • List
+              <List aria-hidden="true" />
             </Button>
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               type="button"
               onClick={() => insertFormatting("1. ", "", "Numbered item")}
+              aria-label="Numbered List"
               title="Numbered List"
             >
-              1. List
+              <ListOrdered aria-hidden="true" />
             </Button>
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               type="button"
               onClick={() => insertFormatting("> ", "", "Quote")}
+              aria-label="Quote"
               title="Quote"
             >
-              &ldquo;&rdquo;
+              <Quote aria-hidden="true" />
             </Button>
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               type="button"
               onClick={() => insertFormatting("`", "`", "code")}
+              aria-label="Inline Code"
               title="Inline Code"
-              className="font-mono"
             >
-              &lt;/&gt;
+              <Code aria-hidden="true" />
             </Button>
             <Button
               size="xs"

@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import type { ChangeEvent } from "react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -92,9 +93,10 @@ export default function SliderNumberInput({
             size="icon-xs"
             variant="ghost"
             onClick={handleClear}
+            aria-label={`Clear ${label.toLowerCase()}`}
             title="Clear value"
           >
-            ✕
+            <X aria-hidden="true" />
           </Button>
         )}
       </div>

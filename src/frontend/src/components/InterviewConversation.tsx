@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getInterviewSession, sendInterviewMessage } from "../api/interview";
 import { interviewMessageFormSchema } from "../api/schemas";
@@ -83,7 +84,7 @@ function InterviewConversation({ token, sessionId, onBack }: InterviewConversati
   return (
     <div className="flex flex-col gap-4">
       <Button type="button" variant="link" onClick={onBack} className="self-start px-0">
-        ← Back to sessions
+        <ArrowLeft aria-hidden="true" className="size-3.5" /> Back to sessions
       </Button>
       {isLoading ? (
         <div className="flex flex-col gap-3 py-6" aria-label="Loading session">

@@ -1,3 +1,4 @@
+import { Check, Plus, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getMyJobs,
@@ -397,7 +398,13 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
             setEditingJobId(null);
           }}
         >
-          {showCreateForm ? "Cancel" : "+ Create Job"}
+          {showCreateForm ? (
+            "Cancel"
+          ) : (
+            <>
+              <Plus data-icon="inline-start" aria-hidden="true" /> Create Job
+            </>
+          )}
         </Button>
       </div>
 
@@ -673,9 +680,17 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                         : "bg-green-50 text-green-700"
                                     }`}
                                   >
-                                    {statusFeedback[application.id].type === "success"
-                                      ? "✓ "
-                                      : "⚠ "}
+                                    {statusFeedback[application.id].type === "success" ? (
+                                      <Check
+                                        aria-hidden="true"
+                                        className="mr-1 inline-block size-3 align-text-bottom"
+                                      />
+                                    ) : (
+                                      <TriangleAlert
+                                        aria-hidden="true"
+                                        className="mr-1 inline-block size-3 align-text-bottom"
+                                      />
+                                    )}
                                     {statusFeedback[application.id].message}
                                   </span>
                                 )}

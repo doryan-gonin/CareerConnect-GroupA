@@ -137,7 +137,7 @@ test("recruiter reviews an applicant and closes and reopens a posting", async ({
 
 test("recruiter can create and edit a job posting", async ({ page, request }) => {
   await login(page, await createUser(request, true));
-  await page.getByRole("button", { name: "+ Create Job", exact: true }).click();
+  await page.getByRole("button", { name: "Create Job", exact: true }).click();
   const form = page.getByRole("heading", { name: "Create Job Posting", exact: true }).locator("..");
   const title = `Created E2E Job ${Date.now()}`;
   await form.locator('input[name="title"]').fill(title);

@@ -29,7 +29,7 @@ for (const viewport of [
         new Date(date.getTime() + 5.75 * hour).toISOString().slice(0, 16);
 
       await login(page, recruiter);
-      await page.getByRole("button", { name: "+ Create Job", exact: true }).click();
+      await page.getByRole("button", { name: "Create Job", exact: true }).click();
       const form = page.getByRole("heading", { name: "Create Job Posting" }).locator("..");
       await form.getByLabel("Job Title", { exact: true }).fill(title);
       await form.getByLabel("Company Name", { exact: true }).fill("CareerConnect Labs");
