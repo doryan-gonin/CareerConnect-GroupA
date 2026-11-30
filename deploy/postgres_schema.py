@@ -130,6 +130,17 @@ def validate() -> None:
             )
         """)).scalar_one():
             raise SchemaError("PostgreSQL index mismatch for job.deadline")
+        if not conn.execute(text("""
+            SELECT EXISTS (
+                SELECT FROM pg_index
+                WHERE indexrelid = to_regclass('public.ix_application_updated_by_id')
+                  AND indisvalid AND indisready AND pg_get_indexdef(indexrelid) IN (
+                      'CREATE INDEX ix_application_updated_by_id ON application USING btree (updated_by_id)',
+                      'CREATE INDEX ix_application_updated_by_id ON public.application USING btree (updated_by_id)'
+                  )
+            )
+        """)).scalar_one():
+            raise SchemaError("PostgreSQL index mismatch for application.updated_by_id")
 
 
 def main() -> int:

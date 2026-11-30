@@ -1,7 +1,7 @@
 from pathlib import Path
 from fastapi.responses import FileResponse
 import math
-from typing import Annotated, List
+from typing import Annotated, List, Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlmodel import Session, select, col, or_, func
 
@@ -19,6 +19,8 @@ from backend.models import (
     JobUpdate,
     JobResponse,
     JobListResponse,
+    RecruiterJobResponse,
+    JobApplicantResponse,
     Resume,
     Application,
     ApplicationStatus,
@@ -34,6 +36,7 @@ from backend.dependencies import (
     get_current_recruiter,
     get_current_applicant,
 )
+from backend.routers.profiles import get_recruiter_attribution_map
 from backend.services.deadline_service import (
     active_deadline_filter,
     as_utc,
@@ -45,22 +48,61 @@ from backend.services.notification_service import notify_new_application_receive
 from backend.services.suggestion_service import get_cached_suggestions, refresh_suggestions
 
 router = APIRouter(tags=["Jobs"])
-@router.get("/mine", response_model=List[JobResponse])
+@router.get("/mine", response_model=List[RecruiterJobResponse])
 def list_my_jobs(
     current_user: Annotated[User, Depends(get_current_recruiter)],
     session: Annotated[Session, Depends(get_session)],
+    sort_by: Literal["recent_application", "posted_at"] = Query(
+        default="recent_application",
+        description="Sort postings by most recent application or posting date",
+    ),
 ):
     """
     Return all job postings created by the authenticated recruiter,
-    including active and closed postings.
+    including active and closed postings, ordered by most recent application by default.
     """
+    app_count_col = func.count(Application.id)
+    latest_app_col = func.max(Application.applied_at)
     statement = (
-        select(Job)
+        select(Job, app_count_col, latest_app_col)
+        .outerjoin(Application, Application.job_id == Job.id)
         .where(Job.recruiter_id == current_user.id)
-        .order_by(col(Job.posted_at).desc())
+        .group_by(Job.id)
     )
 
-    return session.exec(statement).all()
+    if sort_by == "posted_at":
+        statement = statement.order_by(col(Job.posted_at).desc(), col(Job.id).desc())
+    else:
+        statement = statement.order_by(
+            latest_app_col.desc().nullslast(),
+            col(Job.posted_at).desc(),
+            col(Job.id).desc(),
+        )
+
+    rows = session.exec(statement).all()
+    return [
+        RecruiterJobResponse(
+            id=job.id,
+            recruiter_id=job.recruiter_id,
+            title=job.title,
+            company_name=job.company_name,
+            description=job.description,
+            location=job.location,
+            category=job.category,
+            job_type=job.job_type,
+            job_schedule=job.job_schedule,
+            min_hours_per_week=job.min_hours_per_week,
+            max_hours_per_week=job.max_hours_per_week,
+            salary_min=job.salary_min,
+            salary_max=job.salary_max,
+            is_active=job.is_active,
+            posted_at=job.posted_at,
+            deadline=job.deadline,
+            application_count=int(app_count or 0),
+            latest_application_at=latest_app_at,
+        )
+        for job, app_count, latest_app_at in rows
+    ]
 
 
 @router.post("/suggestions/refresh")
@@ -277,7 +319,7 @@ def _filter_and_sort_applications(
     return sorted(filtered, key=lambda app: app.applied_at, reverse=reverse)
 
 
-@router.get("/{job_id}/applications")
+@router.get("/{job_id}/applications", response_model=List[JobApplicantResponse])
 def get_job_applications(
     job_id: int,
     current_user: Annotated[User, Depends(get_current_recruiter)],
@@ -314,7 +356,12 @@ def get_job_applications(
         sort_order=sort_order,
     )
 
-    results = []
+    updater_ids = {
+        app.updated_by_id for app in applications if app.updated_by_id is not None
+    }
+    attribution_map = get_recruiter_attribution_map(session, updater_ids)
+
+    results: List[JobApplicantResponse] = []
 
     for application in applications:
         applicant = session.get(User, application.applicant_id)
@@ -337,26 +384,36 @@ def get_job_applications(
 
         first_name = profile.first_name if profile else ""
         last_name = profile.last_name if profile else ""
+        updater = (
+            attribution_map.get(application.updated_by_id, {})
+            if application.updated_by_id is not None
+            else {}
+        )
 
-        results.append({
-            "id": application.id,
-            "job_id": application.job_id,
-            "applicant_id": application.applicant_id,
-            "applicant_name": (
+        results.append(JobApplicantResponse(
+            id=application.id,
+            job_id=application.job_id,
+            applicant_id=application.applicant_id,
+            applicant_name=(
                 f"{first_name} {last_name}".strip()
                 or f"Applicant #{application.applicant_id}"
             ),
-            "applicant_email": (
+            applicant_email=(
                 str(applicant.email_address) if applicant else None
             ),
-            "resume_id": resume.id if resume else None,
-            "resume_name": resume.file_name if resume else None,
-            "cover_letter": application.cover_letter,
-            "languages": application.languages or [],
-            "status": application.status,
-            "applied_at": application.applied_at,
-            "updated_at": application.updated_at,
-        })
+            resume_id=resume.id if resume else None,
+            resume_name=resume.file_name if resume else None,
+            cover_letter=application.cover_letter,
+            links=application.links or [],
+            languages=application.languages or [],
+            education=application.education or [],
+            experience=application.experience or [],
+            status=application.status,
+            applied_at=application.applied_at,
+            updated_at=application.updated_at,
+            updated_by_id=application.updated_by_id,
+            updated_by_name=updater.get("name"),
+        ))
 
     return results
 

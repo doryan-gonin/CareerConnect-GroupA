@@ -15,9 +15,48 @@ from backend.models import (
     ApplicationStatusUpdate,
 )
 from backend.dependencies import get_current_user, get_current_applicant, get_current_recruiter
+from backend.routers.profiles import get_recruiter_attribution_map
 from backend.services.notification_service import notify_status_change
 
 router = APIRouter(tags=["Applications"])
+
+
+def _build_application_detail(
+    app_record: Application,
+    job_record: Job,
+    resume_record: Resume | None,
+    attribution_map: dict[int, dict[str, str | None]],
+) -> ApplicationDetailResponse:
+    updater = (
+        attribution_map.get(app_record.updated_by_id, {})
+        if app_record.updated_by_id is not None
+        else {}
+    )
+    return ApplicationDetailResponse(
+        id=app_record.id,
+        job_id=app_record.job_id,
+        applicant_id=app_record.applicant_id,
+        resume_id=app_record.resume_id,
+        resume_name=resume_record.file_name if resume_record else None,
+        cover_letter=app_record.cover_letter,
+        links=app_record.links,
+        languages=app_record.languages,
+        education=app_record.education,
+        experience=app_record.experience,
+        status=app_record.status,
+        applied_at=app_record.applied_at,
+        updated_at=app_record.updated_at,
+        updated_by_id=app_record.updated_by_id,
+        updated_by_name=updater.get("name"),
+        updated_by_company=updater.get("company") or (job_record.company_name if app_record.updated_by_id is not None else None),
+        updated_by_title=updater.get("title"),
+        job_title=job_record.title,
+        company_name=job_record.company_name,
+        location=job_record.location,
+        category=job_record.category,
+        job_type=job_record.job_type,
+        job_schedule=job_record.job_schedule,
+    )
 
 
 @router.get("/me", response_model=List[ApplicationDetailResponse])
@@ -43,33 +82,17 @@ def list_my_applications(
     statement = statement.order_by(col(Application.applied_at).desc())
     results = session.exec(statement).all()
 
-    application_cards: List[ApplicationDetailResponse] = []
-    for app_record, job_record, resume_record in results:
-        application_cards.append(
-            ApplicationDetailResponse(
-                id=app_record.id,
-                job_id=app_record.job_id,
-                applicant_id=app_record.applicant_id,
-                resume_id=app_record.resume_id,
-                resume_name=resume_record.file_name if resume_record else None,
-                cover_letter=app_record.cover_letter,
-                links=app_record.links,
-                languages=app_record.languages,
-                education=app_record.education,
-                experience=app_record.experience,
-                status=app_record.status,
-                applied_at=app_record.applied_at,
-                updated_at=app_record.updated_at,
-                job_title=job_record.title,
-                company_name=job_record.company_name,
-                location=job_record.location,
-                category=job_record.category,
-                job_type=job_record.job_type,
-                job_schedule=job_record.job_schedule,
-            )
-        )
+    updater_ids = {
+        app_record.updated_by_id
+        for app_record, _, _ in results
+        if app_record.updated_by_id is not None
+    }
+    attribution_map = get_recruiter_attribution_map(session, updater_ids)
 
-    return application_cards
+    return [
+        _build_application_detail(app_record, job_record, resume_record, attribution_map)
+        for app_record, job_record, resume_record in results
+    ]
 
 
 @router.get("/{application_id}", response_model=ApplicationDetailResponse)
@@ -104,28 +127,10 @@ def get_application(
         )
 
     resume = session.get(Resume, application.resume_id) if application.resume_id else None
+    updater_ids = {application.updated_by_id} if application.updated_by_id is not None else set()
+    attribution_map = get_recruiter_attribution_map(session, updater_ids)
 
-    return ApplicationDetailResponse(
-        id=application.id,
-        job_id=application.job_id,
-        applicant_id=application.applicant_id,
-        resume_id=application.resume_id,
-        resume_name=resume.file_name if resume else None,
-        cover_letter=application.cover_letter,
-        links=application.links,
-        languages=application.languages,
-        education=application.education,
-        experience=application.experience,
-        status=application.status,
-        applied_at=application.applied_at,
-        updated_at=application.updated_at,
-        job_title=job.title,
-        company_name=job.company_name,
-        location=job.location,
-        category=job.category,
-        job_type=job.job_type,
-        job_schedule=job.job_schedule,
-    )
+    return _build_application_detail(application, job, resume, attribution_map)
 
 
 @router.delete("/{application_id}", status_code=status.HTTP_200_OK)
@@ -184,7 +189,14 @@ def update_application_status(
     old_status = application.status
     application.status = payload.status
     application.updated_at = datetime.now(timezone.utc)
+    application.updated_by_id = current_user.id
     session.add(application)
+
+    attribution_map = get_recruiter_attribution_map(session, {current_user.id})
+    updater = attribution_map.get(current_user.id, {})
+    updater_name = updater.get("name")
+    updater_company = updater.get("company") or job.company_name
+    updater_title = updater.get("title")
 
     if old_status != payload.status:
         notify_status_change(
@@ -193,6 +205,7 @@ def update_application_status(
             job=job,
             old_status=old_status,
             new_status=payload.status,
+            updated_by_name=updater_name,
         )
 
     session.commit()
@@ -211,5 +224,9 @@ def update_application_status(
         status=application.status,
         applied_at=application.applied_at,
         updated_at=application.updated_at,
+        updated_by_id=application.updated_by_id,
+        updated_by_name=updater_name,
+        updated_by_company=updater_company,
+        updated_by_title=updater_title,
         message=f"Application status updated to '{application.status.value}'.",
     )

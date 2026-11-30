@@ -86,7 +86,10 @@ class User(SQLModel, table=True):
     profile: Optional["Profile"] = Relationship(back_populates="user")
     resumes: List[Resume] = Relationship(back_populates="user")
     posted_jobs: List["Job"] = Relationship(back_populates="recruiter")
-    applications: List["Application"] = Relationship(back_populates="applicant")
+    applications: List["Application"] = Relationship(
+        back_populates="applicant",
+        sa_relationship_kwargs={"foreign_keys": "[Application.applicant_id]"},
+    )
     notifications: List["Notification"] = Relationship(back_populates="user")
     saved_jobs: List["SavedJob"] = Relationship(back_populates="user")
 
@@ -96,6 +99,10 @@ class Profile(SQLModel, table=True):
     user_id: int = Field(foreign_key="user.id", unique=True, nullable=False)
     first_name: str = Field(default="")
     last_name: str = Field(default="")
+    company_name: str | None = Field(default=None)
+    job_title: str | None = Field(default=None)
+    location: str | None = Field(default=None)
+    bio: str | None = Field(default=None)
     last_updated: datetime | None = Field(default=None)
 
     user: User | None = Relationship(back_populates="profile")
@@ -198,9 +205,16 @@ class Application(SQLModel, table=True):
     status: ApplicationStatus = Field(default=ApplicationStatus.APPLIED, index=True, nullable=False)
     applied_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime | None = Field(default=None)
+    updated_by_id: int | None = Field(default=None, foreign_key="user.id", index=True)
 
     job: Job | None = Relationship(back_populates="applications")
-    applicant: User | None = Relationship(back_populates="applications")
+    applicant: User | None = Relationship(
+        back_populates="applications",
+        sa_relationship_kwargs={"foreign_keys": "[Application.applicant_id]"},
+    )
+    updated_by: User | None = Relationship(
+        sa_relationship_kwargs={"foreign_keys": "[Application.updated_by_id]"},
+    )
     resume: Resume | None = Relationship()
 
 class SavedJob(SQLModel, table=True):
@@ -361,16 +375,36 @@ class ProfileExperienceResponse(SQLModel):
 class ProfileUpdate(SQLModel):
     first_name: str | None = None
     last_name: str | None = None
+    company_name: str | None = None
+    job_title: str | None = None
+    location: str | None = None
+    bio: str | None = None
 
 class ProfileResponse(SQLModel):
     id: int
     user_id: int
     first_name: str
     last_name: str
+    company_name: str | None = None
+    job_title: str | None = None
+    location: str | None = None
+    bio: str | None = None
     last_updated: datetime | None = None
     links: List[ProfileLinkResponse] = []
     languages: List[ProfileLanguageResponse] = []
     education: List[ProfileEducationResponse] = []
+    experience: List[ProfileExperienceResponse] = []
+
+class RecruiterProfileResponse(SQLModel):
+    user_id: int
+    first_name: str
+    last_name: str
+    company_name: str | None = None
+    job_title: str | None = None
+    location: str | None = None
+    bio: str | None = None
+    last_updated: datetime | None = None
+    links: List[ProfileLinkResponse] = []
     experience: List[ProfileExperienceResponse] = []
 
 # JOB CLASSES
@@ -431,6 +465,10 @@ class JobListResponse(SQLModel):
     limit: int
     total_pages: int
 
+class RecruiterJobResponse(JobResponse):
+    application_count: int = 0
+    latest_application_at: datetime | None = None
+
 # APPLICATION CLASSES
 
 class ApplicationCreate(SQLModel):
@@ -454,6 +492,10 @@ class ApplicationResponse(SQLModel):
     status: ApplicationStatus
     applied_at: datetime
     updated_at: datetime | None = None
+    updated_by_id: int | None = None
+    updated_by_name: str | None = None
+    updated_by_company: str | None = None
+    updated_by_title: str | None = None
     message: str | None = None
 
 class ApplicationDetailResponse(SQLModel):
@@ -470,12 +512,35 @@ class ApplicationDetailResponse(SQLModel):
     status: ApplicationStatus
     applied_at: datetime
     updated_at: datetime | None = None
+    updated_by_id: int | None = None
+    updated_by_name: str | None = None
+    updated_by_company: str | None = None
+    updated_by_title: str | None = None
     job_title: str
     company_name: str
     location: str
     category: str
     job_type: JobType
     job_schedule: JobSchedule
+
+class JobApplicantResponse(SQLModel):
+    id: int
+    job_id: int
+    applicant_id: int
+    applicant_name: str
+    applicant_email: str | None = None
+    resume_id: int | None = None
+    resume_name: str | None = None
+    cover_letter: str | None = None
+    links: list[dict] = []
+    languages: list[dict] = []
+    education: list[dict] = []
+    experience: list[dict] = []
+    status: ApplicationStatus
+    applied_at: datetime
+    updated_at: datetime | None = None
+    updated_by_id: int | None = None
+    updated_by_name: str | None = None
 
 class ApplicationStatusUpdate(SQLModel):
     status: ApplicationStatus

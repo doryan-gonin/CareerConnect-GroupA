@@ -244,3 +244,59 @@ class TestResumes:
 
         # Verify the response
         assert delete_response.status_code == 404
+
+
+class TestRecruiterProfile:
+    def test_recruiter_updates_and_exposes_public_profile(
+        self, client, recruiter_user, test_user, login_headers
+    ):
+        recruiter_headers = login_headers(recruiter_user)
+        candidate_headers = login_headers(test_user)
+
+        update_res = client.put(
+            "/api/profiles/me",
+            json={
+                "first_name": "Claire",
+                "last_name": "Martin",
+                "company_name": "Northstar Labs",
+                "job_title": "Lead Technical Recruiter",
+                "location": "Montreal, QC",
+                "bio": "Hiring **backend** and platform engineers.",
+            },
+            headers=recruiter_headers,
+        )
+        assert update_res.status_code == 200
+        body = update_res.json()
+        assert body["company_name"] == "Northstar Labs"
+        assert body["job_title"] == "Lead Technical Recruiter"
+        assert body["location"] == "Montreal, QC"
+        assert body["bio"] == "Hiring **backend** and platform engineers."
+
+        link_res = client.post(
+            "/api/profiles/me/links",
+            json={"link_type": "linkedin", "url": "https://linkedin.com/in/cmartin"},
+            headers=recruiter_headers,
+        )
+        assert link_res.status_code == 201
+
+        public_res = client.get(
+            f"/api/profiles/recruiters/{recruiter_user['id']}",
+            headers=candidate_headers,
+        )
+        assert public_res.status_code == 200
+        public_data = public_res.json()
+        assert public_data["user_id"] == recruiter_user["id"]
+        assert public_data["first_name"] == "Claire"
+        assert public_data["last_name"] == "Martin"
+        assert public_data["company_name"] == "Northstar Labs"
+        assert public_data["job_title"] == "Lead Technical Recruiter"
+        assert public_data["location"] == "Montreal, QC"
+        assert public_data["links"][0]["url"] == "https://linkedin.com/in/cmartin"
+
+    def test_public_recruiter_profile_rejects_non_recruiter_and_missing(
+        self, client, test_user, second_user, login_headers
+    ):
+        headers = login_headers(second_user)
+        assert client.get(f"/api/profiles/recruiters/{test_user['id']}", headers=headers).status_code == 404
+        assert client.get("/api/profiles/recruiters/999999", headers=headers).status_code == 404
+        assert client.get(f"/api/profiles/recruiters/{test_user['id']}").status_code == 401

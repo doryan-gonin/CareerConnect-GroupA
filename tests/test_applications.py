@@ -163,3 +163,57 @@ def test_apply_requires_own_resume_and_rejects_duplicates_and_cover_letters(
     assert [item["id"] for item in client.get("/api/applications/me", headers=headers).json()] == [
         applied.json()["id"]
     ]
+
+
+def test_status_update_records_and_exposes_recruiter_attribution(
+    client, candidate_application, login_headers
+):
+    recruiter = candidate_application["recruiter"]
+    applicant = candidate_application["applicant"]
+    app_id = candidate_application["application_id"]
+    recruiter_headers = login_headers(recruiter)
+    applicant_headers = login_headers(applicant)
+
+    # Initial status update before recruiter sets profile name falls back to email.
+    first_patch = client.patch(
+        f"/api/applications/{app_id}/status",
+        json={"status": ApplicationStatus.UNDER_REVIEW.value},
+        headers=recruiter_headers,
+    )
+    assert first_patch.status_code == 200
+    assert first_patch.json()["updated_by_id"] == recruiter["id"]
+    assert first_patch.json()["updated_by_name"] == recruiter["email_address"]
+
+    # After recruiter updates their profile, application responses reflect their name/company/title.
+    client.put(
+        "/api/profiles/me",
+        json={
+            "first_name": "Alex",
+            "last_name": "Rivera",
+            "company_name": "Summit Talent",
+            "job_title": "Hiring Manager",
+        },
+        headers=recruiter_headers,
+    )
+
+    second_patch = client.patch(
+        f"/api/applications/{app_id}/status",
+        json={"status": ApplicationStatus.INTERVIEW.value},
+        headers=recruiter_headers,
+    )
+    assert second_patch.status_code == 200
+    assert second_patch.json()["updated_by_id"] == recruiter["id"]
+    assert second_patch.json()["updated_by_name"] == "Alex Rivera"
+    assert second_patch.json()["updated_by_company"] == "Summit Talent"
+    assert second_patch.json()["updated_by_title"] == "Hiring Manager"
+
+    my_apps = client.get("/api/applications/me", headers=applicant_headers)
+    assert my_apps.status_code == 200
+    assert my_apps.json()[0]["updated_by_id"] == recruiter["id"]
+    assert my_apps.json()[0]["updated_by_name"] == "Alex Rivera"
+    assert my_apps.json()[0]["updated_by_company"] == "Summit Talent"
+    assert my_apps.json()[0]["updated_by_title"] == "Hiring Manager"
+
+    detail = client.get(f"/api/applications/{app_id}", headers=applicant_headers)
+    assert detail.status_code == 200
+    assert detail.json()["updated_by_name"] == "Alex Rivera"

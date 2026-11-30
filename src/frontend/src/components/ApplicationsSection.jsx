@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { getMyApplications, withdrawApplication } from '../api/applications'
 import ApplicationStatusBadge from './ApplicationStatusBadge'
+import RecruiterProfileModal from './RecruiterProfileModal'
 
 const STATUS_OPTIONS = ['Applied', 'Under Review', 'Interview', 'Offered', 'Rejected']
 
@@ -11,6 +12,7 @@ function ApplicationsSection({ token }) {
   const [actionId, setActionId] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [selectedRecruiterId, setSelectedRecruiterId] = useState(null)
 
   const refreshApplications = useCallback(async () => {
     try {
@@ -124,6 +126,33 @@ function ApplicationsSection({ token }) {
                   <span className="text-xs text-gray-400">
                     Applied on {new Date(application.applied_at).toLocaleDateString()}
                   </span>
+                  {(application.updated_at || application.updated_by_name) && (
+                    <span className="text-xs text-gray-500">
+                      Status updated
+                      {application.updated_at
+                        ? ` on ${new Date(application.updated_at).toLocaleDateString()}`
+                        : ''}
+                      {application.updated_by_name && (
+                        <>
+                          {' '}by{' '}
+                          {application.updated_by_id ? (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedRecruiterId(application.updated_by_id)}
+                              className="font-medium text-purple-600 hover:underline cursor-pointer"
+                            >
+                              {application.updated_by_name}
+                            </button>
+                          ) : (
+                            <span className="font-medium text-gray-700">
+                              {application.updated_by_name}
+                            </span>
+                          )}
+                          {application.updated_by_company ? ` (${application.updated_by_company})` : ''}
+                        </>
+                      )}
+                    </span>
+                  )}
                 </div>
 
                 <button
@@ -139,6 +168,13 @@ function ApplicationsSection({ token }) {
           })}
         </ul>
       )}
+
+      <RecruiterProfileModal
+        isOpen={selectedRecruiterId != null}
+        onClose={() => setSelectedRecruiterId(null)}
+        token={token}
+        recruiterId={selectedRecruiterId}
+      />
     </div>
   )
 }

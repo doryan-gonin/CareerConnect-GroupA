@@ -56,6 +56,7 @@ def notify_status_change(
     job: Job,
     old_status: ApplicationStatus,
     new_status: ApplicationStatus,
+    updated_by_name: str | None = None,
  ) -> Notification | None:
     """
     Generate a notification when an application status updates.
@@ -67,13 +68,14 @@ def notify_status_change(
 
     job_title = job.title if job else "your applied position" # Shouldn't happen
     company_name = job.company_name if job else "the company" 
+    by_suffix = f" by {updated_by_name}" if updated_by_name else ""
 
     if new_status == ApplicationStatus.INTERVIEW:
         notification_type = NotificationType.INTERVIEW_INVITATION
         title = f"Interview Invitation: {job_title}"
         message = (
             f"Congratulations! You have been invited for an interview for the {job_title} "
-            f"position at {company_name}."
+            f"position at {company_name}{by_suffix}."
         )
         
     else:
@@ -81,7 +83,7 @@ def notify_status_change(
         title = f"Application Update: {job_title}"
         message = (
             f"Your application status for {job_title} at {company_name} "
-            f"has been updated to '{new_status.value}'."
+            f"has been updated to '{new_status.value}'{by_suffix}."
         )
 
     return create_notification(

@@ -4,6 +4,7 @@ import { getMyApplications } from '../api/applications'
 import ApplicationForm from './ApplicationForm'
 import ApplicationStatusBadge from './ApplicationStatusBadge'
 import MarkdownView from './MarkdownView'
+import RecruiterProfileModal from './RecruiterProfileModal'
 import { formatDeadline, isDeadlineApproaching } from '../utils/deadline'
 
 function formatSalary(min, max) {
@@ -59,6 +60,7 @@ function JobDetailPage({
 }) {
   const [jobState, setJobState] = useState({ id: null, job: null, isLoading: true, error: '' })
   const [applicationState, setApplicationState] = useState({ id: null, status: null })
+  const [showRecruiterModal, setShowRecruiterModal] = useState(false)
   const job = jobState.id === jobId ? jobState.job : null
   const isLoading = jobState.id !== jobId || jobState.isLoading
   const loadError = jobState.id === jobId ? jobState.error : ''
@@ -102,8 +104,21 @@ function JobDetailPage({
     }
   }, [token, jobId, isRecruiter])
 
-  async function handleSubmitApplication({ job_id, resume_id }) {
-    await applyToJob(token, job_id, { resumeId: resume_id })
+  async function handleSubmitApplication({
+    job_id,
+    resume_id,
+    links,
+    languages,
+    education,
+    experience,
+  }) {
+    await applyToJob(token, job_id, {
+      resumeId: resume_id,
+      links,
+      languages,
+      education,
+      experience,
+    })
     setApplicationState({ id: job_id, status: 'Applied' })
   }
 
@@ -243,7 +258,21 @@ function JobDetailPage({
               <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">
                 {job.title}
               </h1>
-              <p className="text-sm text-gray-600">{job.location}</p>
+              <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600">
+                <span>{job.location}</span>
+                {job.recruiter_id && (
+                  <>
+                    <span className="text-gray-300">•</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowRecruiterModal(true)}
+                      className="font-medium text-purple-600 hover:underline cursor-pointer"
+                    >
+                      View Recruiter Profile
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Specifications Grid */}
@@ -328,6 +357,13 @@ function JobDetailPage({
           </div>
         ) : null}
       </main>
+
+      <RecruiterProfileModal
+        isOpen={showRecruiterModal}
+        onClose={() => setShowRecruiterModal(false)}
+        token={token}
+        recruiterId={job?.recruiter_id}
+      />
     </div>
   )
 }
