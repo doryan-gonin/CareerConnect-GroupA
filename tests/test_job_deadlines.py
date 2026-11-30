@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import inspect, text
 from sqlmodel import Session, create_engine, select
 
@@ -15,6 +16,7 @@ from backend.models import (
     Resume,
     SavedJob,
 )
+from backend.services import deadline_service
 from backend.services.deadline_service import process_job_deadlines
 
 
@@ -334,6 +336,41 @@ class TestDeadlineNotificationsAndArchiving:
         mine = client.get("/api/jobs/mine", headers=login_headers(recruiter_user)).json()
         archived_entry = next(item for item in mine if item["id"] == job_to_archive.id)
         assert archived_entry["is_active"] is False
+
+
+def test_failed_sweep_rolls_back_and_retries_archive_and_reminder(
+    monkeypatch, db_session, recruiter_user, test_user
+):
+    now = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
+    expired = _create_job_record(db_session, recruiter_user["id"], deadline=now)
+    approaching = _create_job_record(
+        db_session, recruiter_user["id"], deadline=now + timedelta(hours=1)
+    )
+    db_session.add(SavedJob(user_id=test_user["id"], job_id=approaching.id))
+    db_session.commit()
+    expired_id = expired.id
+    db_session.rollback()
+    target = db_session.get_bind()
+    monkeypatch.setattr(deadline_service, "engine", target)
+    monkeypatch.setattr(deadline_service, "utc_now", lambda: now)
+    notify = deadline_service.notify_job_deadline_approaching
+
+    def fail_after_writing(*args, **kwargs):
+        notify(*args, **kwargs)
+        kwargs["session"].flush()
+        raise RuntimeError("transient sweep failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(deadline_service, "notify_job_deadline_approaching", fail_after_writing)
+        with pytest.raises(RuntimeError, match="transient sweep failure"):
+            deadline_service.run_deadline_sweep_once()
+    with Session(target) as session:
+        assert session.get(Job, expired_id).is_active
+        assert session.exec(select(SavedJob)).one().deadline_notified_for is None
+        assert session.exec(select(Notification)).all() == []
+
+    assert deadline_service.run_deadline_sweep_once() == {"archived": 1, "notified": 1}
+    assert deadline_service.run_deadline_sweep_once() == {"archived": 0, "notified": 0}
 
 
 def test_init_db_migrates_legacy_sqlite_schema(tmp_path):

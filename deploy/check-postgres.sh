@@ -2,7 +2,9 @@
 # Release smoke test: isolated PostgreSQL 18, disposable credentials/data, mock AI.
 set -euo pipefail
 umask 077
-export CAREERCONNECT_IMAGE=${1:?Usage: check-postgres.sh IMAGE (must already exist locally)}
+export CAREERCONNECT_IMAGE=${1:?Usage: check-postgres.sh IMAGE [--deadline-upgrade]}
+mode=${2:-}
+[[ -z "$mode" || "$mode" == --deadline-upgrade ]] || exit 2
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
 expected_app_id=$(docker image inspect --format '{{.Id}}' "$CAREERCONNECT_IMAGE")
 sandbox=$(mktemp -d)
@@ -55,6 +57,14 @@ expected_db=$(jq -er '.services.db.image | select(test("^postgres:18[.][0-9]+@sh
 unset model
 
 docker network create "$CAREERCONNECT_NETWORK" >/dev/null
+
+if [[ "$mode" == --deadline-upgrade ]]; then
+  compose up -d --no-deps --wait --wait-timeout 90 db
+  # Source the upgrade rehearsal in this disposable Compose project only.
+  source "$dir/check-postgres-deadlines.sh"
+  exit 0
+fi
+
 # A disposable SQLite fixture stands in for a pre-cutover app in this project.
 cat >"$sandbox/legacy.yaml" <<'YAML'
 services:

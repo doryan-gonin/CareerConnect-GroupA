@@ -97,18 +97,39 @@ def validate() -> None:
             if table.name not in tables:
                 raise SchemaError(f"PostgreSQL schema is missing table {table.name}")
             columns = {
-                column["name"]: column["type"]
+                column["name"]: column
                 for column in inspector.get_columns(table.name, schema=schema)
             }
             for column in table.columns:
                 actual = columns.get(column.name)
                 if actual is None:
                     raise SchemaError(f"PostgreSQL schema is missing {table.name}.{column.name}")
-                if isinstance(column.type, Enum) and (
-                    getattr(actual, "name", None) != column.type.name
-                    or not set(column.type.enums) <= set(enums.get(column.type.name, []))
+                if isinstance(column.type, Enum):
+                    labels = enums.get(column.type.name, [])
+                    if (
+                        getattr(actual["type"], "name", None) != column.type.name
+                        or not set(column.type.enums) <= set(labels)
+                        or (column.type.name == "notificationtype" and column.type.enums != labels)
+                    ):
+                        raise SchemaError(f"PostgreSQL enum mismatch for {table.name}.{column.name}")
+                if (table.name, column.name) in {
+                    ("job", "deadline"), ("savedjob", "deadline_notified_for")
+                } and (
+                    actual["type"].compile(dialect=conn.dialect) != "TIMESTAMP WITH TIME ZONE"
+                    or not actual["nullable"] or actual["default"] is not None
                 ):
-                    raise SchemaError(f"PostgreSQL enum mismatch for {table.name}.{column.name}")
+                    raise SchemaError(f"PostgreSQL column mismatch for {table.name}.{column.name}")
+        if not conn.execute(text("""
+            SELECT EXISTS (
+                SELECT FROM pg_index
+                WHERE indexrelid = to_regclass('public.ix_job_deadline')
+                  AND indisvalid AND indisready AND pg_get_indexdef(indexrelid) IN (
+                      'CREATE INDEX ix_job_deadline ON job USING btree (deadline)',
+                      'CREATE INDEX ix_job_deadline ON public.job USING btree (deadline)'
+                  )
+            )
+        """)).scalar_one():
+            raise SchemaError("PostgreSQL index mismatch for job.deadline")
 
 
 def main() -> int:
