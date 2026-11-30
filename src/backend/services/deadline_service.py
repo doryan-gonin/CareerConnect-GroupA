@@ -21,11 +21,6 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def utc_now_naive() -> datetime:
-    """Return the current UTC timestamp without tzinfo for SQL comparisons."""
-    return utc_now().replace(tzinfo=None)
-
-
 def as_utc(value: datetime) -> datetime:
     """Interpret naive datetimes as UTC and normalize aware datetimes to UTC."""
     if value.tzinfo is None:
@@ -34,10 +29,10 @@ def as_utc(value: datetime) -> datetime:
 
 
 def normalize_deadline(value: datetime | None) -> datetime | None:
-    """Normalize an optional deadline to naive UTC for consistent DB storage."""
+    """Normalize an optional deadline to timezone-aware UTC for consistent DB storage."""
     if value is None:
         return None
-    return as_utc(value).replace(tzinfo=None)
+    return as_utc(value)
 
 
 def is_job_expired(job: Job, now: datetime | None = None) -> bool:
@@ -50,7 +45,7 @@ def is_job_expired(job: Job, now: datetime | None = None) -> bool:
 
 def active_deadline_filter(now: datetime | None = None) -> ColumnElement[bool]:
     """SQL predicate matching jobs that either have no deadline or have not yet expired."""
-    cutoff = normalize_deadline(now) if now is not None else utc_now_naive()
+    cutoff = as_utc(now) if now is not None else utc_now()
     return or_(col(Job.deadline).is_(None), col(Job.deadline) > cutoff)
 
 
@@ -65,14 +60,13 @@ def process_job_deadlines(
     Users who have already applied to a saved job are skipped for deadline reminders.
     """
     reference_utc = as_utc(now) if now is not None else utc_now()
-    reference_naive = reference_utc.replace(tzinfo=None)
     hours = JOB_DEADLINE_REMINDER_HOURS if reminder_hours is None else reminder_hours
 
     expired_jobs = session.exec(
         select(Job).where(
             Job.is_active == True,
             col(Job.deadline).is_not(None),
-            col(Job.deadline) <= reference_naive,
+            col(Job.deadline) <= reference_utc,
         )
     ).all()
 
@@ -84,15 +78,15 @@ def process_job_deadlines(
 
     notified_count = 0
     if hours > 0:
-        window_end_naive = (reference_utc + timedelta(hours=hours)).replace(tzinfo=None)
+        window_end = reference_utc + timedelta(hours=hours)
         approaching_rows = session.exec(
             select(SavedJob, Job)
             .join(Job, Job.id == SavedJob.job_id)
             .where(
                 Job.is_active == True,
                 col(Job.deadline).is_not(None),
-                col(Job.deadline) > reference_naive,
-                col(Job.deadline) <= window_end_naive,
+                col(Job.deadline) > reference_utc,
+                col(Job.deadline) <= window_end,
             )
         ).all()
 

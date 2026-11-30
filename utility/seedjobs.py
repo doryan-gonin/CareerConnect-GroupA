@@ -335,7 +335,7 @@ def seed_jobs(reset: bool = False):
 
         added = 0
         skipped = 0
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now(timezone.utc)
         deadline_offsets_days = {
             0: 14,
             1: 1,

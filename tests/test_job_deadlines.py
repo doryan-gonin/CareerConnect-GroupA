@@ -132,7 +132,7 @@ class TestJobDeadlineCRUD:
 
         # Simulate an archived job whose deadline has already passed.
         job = db_session.get(Job, job_id)
-        job.deadline = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=10)
+        job.deadline = datetime.now(timezone.utc) - timedelta(minutes=10)
         job.is_active = False
         db_session.add(job)
         db_session.commit()
@@ -158,7 +158,7 @@ class TestExpiredJobGuards:
     def test_expired_job_hidden_from_search_view_save_and_apply(
         self, client, db_session, recruiter_user, test_user, add_resumes_for_user, login_headers
     ):
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now(timezone.utc)
         expired_job = _create_job_record(
             db_session,
             recruiter_user["id"],
@@ -196,13 +196,13 @@ class TestDeadlineNotificationsAndArchiving:
             recruiter_user["id"],
             title="Frontend Lead",
             company_name="Shopify",
-            deadline=(now + timedelta(hours=24)).replace(tzinfo=None),
+            deadline=now + timedelta(hours=24),
         )
         distant_job = _create_job_record(
             db_session,
             recruiter_user["id"],
             title="Distant Role",
-            deadline=(now + timedelta(days=10)).replace(tzinfo=None),
+            deadline=now + timedelta(days=10),
         )
         open_job = _create_job_record(
             db_session,
@@ -214,7 +214,7 @@ class TestDeadlineNotificationsAndArchiving:
             db_session,
             recruiter_user["id"],
             title="Closed Approaching Role",
-            deadline=(now + timedelta(hours=12)).replace(tzinfo=None),
+            deadline=now + timedelta(hours=12),
             is_active=False,
         )
 
@@ -265,7 +265,7 @@ class TestDeadlineNotificationsAndArchiving:
         assert repeat_summary == {"archived": 0, "notified": 0}
 
         # Extending the deadline lets a new reminder fire when the new deadline approaches.
-        new_deadline = (now + timedelta(days=5)).replace(tzinfo=None)
+        new_deadline = now + timedelta(days=5)
         approaching_job.deadline = new_deadline
         db_session.add(approaching_job)
         db_session.commit()
@@ -296,13 +296,13 @@ class TestDeadlineNotificationsAndArchiving:
             db_session,
             recruiter_user["id"],
             title="Closing Soon",
-            deadline=(now - timedelta(minutes=30)).replace(tzinfo=None),
+            deadline=now - timedelta(minutes=30),
         )
         future_job = _create_job_record(
             db_session,
             recruiter_user["id"],
             title="Still Open",
-            deadline=(now + timedelta(days=7)).replace(tzinfo=None),
+            deadline=now + timedelta(days=7),
         )
         db_session.add(SavedJob(user_id=test_user["id"], job_id=job_to_archive.id))
         db_session.commit()

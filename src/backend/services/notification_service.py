@@ -140,7 +140,13 @@ def notify_job_deadline_approaching(
         reference_id=job.id,
         reference_type="job",
     )
-    saved_job.deadline_notified_for = job.deadline
+    saved_job.deadline_notified_for = (
+        deadline.replace(tzinfo=timezone.utc)
+        if deadline is not None and deadline.tzinfo is None
+        else deadline.astimezone(timezone.utc)
+        if deadline is not None
+        else None
+    )
     session.add(saved_job)
     return notification
 
