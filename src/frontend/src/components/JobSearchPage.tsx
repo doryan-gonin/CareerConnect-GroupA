@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, FileSearch, SearchX } from "lucide-react";
 import { cn } from "cn";
-import { recordJobView, saveJob, searchJobs, unsaveJob, type JobSearchOptions } from "../api/jobs";
+import {
+  recordJobView,
+  regenerateJobSuggestions,
+  saveJob,
+  searchJobs,
+  unsaveJob,
+  type JobSearchOptions,
+} from "../api/jobs";
 import type { Job } from "../api/types";
 import { useAsyncResource } from "../hooks/useAsyncResource";
 import { useCandidateJobMetadata } from "../hooks/useCandidateJobMetadata";
@@ -26,6 +33,8 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
   const [pendingSaveIds, setPendingSaveIds] = useState(() => new Set<number>());
   const [savedOverrides, setSavedOverrides] = useState<Record<number, boolean>>({});
   const [saveError, setSaveError] = useState("");
+  const [isRegeneratingSuggestions, setIsRegeneratingSuggestions] = useState(false);
+  const [regenerateError, setRegenerateError] = useState("");
   const loadJobs = useCallback(
     async (signal: AbortSignal) => {
       try {
@@ -42,6 +51,7 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
     },
     [token, search],
   );
+  const showRegenerating = search.aiSuggested && isRegeneratingSuggestions;
   const { data: outcome } = useAsyncResource(loadJobs, []);
   // A new search hides the previous response in the same render, before the request effect runs.
   const current = outcome?.token === token && outcome.search === search ? outcome : null;
@@ -119,6 +129,24 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
     setSearch(options);
     setSelectedJobId(null);
     setSaveError("");
+    setRegenerateError("");
+  }
+
+  async function handleRegenerateSuggestions() {
+    if (isRecruiter || !search.aiSuggested || isLoading || isRegeneratingSuggestions) return;
+    setIsRegeneratingSuggestions(true);
+    setRegenerateError("");
+    try {
+      await regenerateJobSuggestions(token);
+      // Preserve the applied filters, including changes made while the request was in flight.
+      setSearch((current) => (current.aiSuggested ? { ...current, page: 1 } : current));
+    } catch (cause) {
+      setRegenerateError(
+        cause instanceof Error ? cause.message : "Failed to regenerate suggestions.",
+      );
+    } finally {
+      setIsRegeneratingSuggestions(false);
+    }
   }
 
   function handleRetry() {
@@ -133,13 +161,16 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
 
   function changePage(page: number) {
     resultsHeading.current?.focus();
-    handleSearch({ ...search, refreshSuggestions: false, page });
+    handleSearch({ ...search, page });
   }
 
   return (
     <div className="flex flex-col gap-6">
       <JobSearchFilters
         onSearch={handleSearch}
+        onRegenerateSuggestions={() => void handleRegenerateSuggestions()}
+        isRegeneratingSuggestions={isRegeneratingSuggestions}
+        isLoadingJobs={isLoading}
         onReset={() => handleSearch({})}
         isRecruiter={isRecruiter}
       />
@@ -148,17 +179,25 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
           role="status"
           className={cn(
             "mb-4 text-sm text-muted-foreground",
-            (!isLoading || !hasAttemptedSearch) && "sr-only",
+            !showRegenerating && (!isLoading || !hasAttemptedSearch) && "sr-only",
           )}
         >
-          {isLoading
-            ? hasAttemptedSearch
-              ? "Updating jobs…"
-              : "Loading jobs…"
-            : error
-              ? ""
-              : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"} found`}
+          {showRegenerating
+            ? "Regenerating suggestions…"
+            : isLoading
+              ? hasAttemptedSearch
+                ? "Updating jobs…"
+                : "Loading jobs…"
+              : error
+                ? ""
+                : `${total.toLocaleString()} ${total === 1 ? "job" : "jobs"} found`}
         </p>
+        {search.aiSuggested && regenerateError && (
+          <Alert variant="destructive" className="mb-3 max-w-xl">
+            <AlertTitle>Couldn’t regenerate suggestions</AlertTitle>
+            <AlertDescription>{regenerateError}</AlertDescription>
+          </Alert>
+        )}
         <div
           className={cn(
             "grid items-start gap-5",
