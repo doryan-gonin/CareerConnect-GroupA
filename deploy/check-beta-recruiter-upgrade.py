@@ -124,7 +124,12 @@ def check_phase(phase):
     job_id, application_id = fixture["job_id"], fixture["application_id"]
     path = f"/api/applications/{application_id}"
     initial = request(path, token=candidate)
-    statuses = {"upgrade": "Under Review", "rollback": "Interview", "forward": "Offered"}
+    statuses = {
+        "prior-online": "Under Review",
+        "upgrade": "Under Review",
+        "rollback": "Interview",
+        "forward": "Offered",
+    }
     assert initial["status"] == statuses[phase]
     keys = fixture["prior_application"].keys() - {"status", "updated_at"}
     assert {key: initial[key] for key in keys} == {
@@ -136,7 +141,11 @@ def check_phase(phase):
     assert request("/api/profiles/me", token=recruiter)["first_name"] == "Mira"
     notifications = request("/api/notifications", token=candidate)["notifications"]
     assert all(previous in notifications for previous in fixture["prior_notifications"])
-    if phase == "upgrade":
+    if phase == "prior-online":
+        assert "updated_by_id" not in initial
+        assert initial["updated_at"] == fixture["prior_application"]["updated_at"]
+        assert request("/api/jobs/mine", token=recruiter)[1]["id"] == job_id
+    elif phase == "upgrade":
         assert initial["updated_at"] == fixture["prior_application"]["updated_at"]
         assert initial["updated_by_id"] is None
         jobs = request("/api/jobs/mine", token=recruiter)
@@ -166,7 +175,9 @@ def check_phase(phase):
         )
         assert initial["updated_by_id"] == fixture["recruiter_id"]
     for route in ("/", f"/jobs/{job_id}"):
-        expected = "CareerConnect Beta" if phase == "rollback" else "Career Connect"
+        expected = (
+            "CareerConnect Beta" if phase in {"prior-online", "rollback"} else "Career Connect"
+        )
         assert f"<title>{expected}</title>".encode() in request(route)
 
 

@@ -48,7 +48,7 @@ docker run --rm --platform "$platform" --network none --read-only "$prior" pytho
 validate
 start_app
 api_check seed
-compose stop app
+prior_app=$(compose ps -q app)
 
 export CAREERCONNECT_IMAGE=$candidate
 if validate >"$sandbox/missing.log" 2>&1; then
@@ -69,6 +69,8 @@ db -q -c 'SET ROLE careerconnect_schema_owner' -c 'ALTER TABLE public.profile DR
 migrate
 migrate
 validate
+[[ $(compose ps -q app) == "$prior_app" ]]
+api_check prior-online
 start_app
 api_check upgrade
 compose stop app
@@ -85,4 +87,4 @@ validate
 start_app
 api_check forward
 [[ $(compose ps -q db) == "$volume_id" ]]
-printf 'Beta PostgreSQL upgrade, repeat, transactional drift rejection, previous reader/writer rollback and forward reopen passed on one unchanged DB container/volume.\n'
+printf 'Beta PostgreSQL upgrade with prior app running, repeat, transactional drift rejection, previous reader/writer rollback and forward reopen passed on one unchanged DB container/volume.\n'
