@@ -146,17 +146,17 @@ def test_status_attribution_never_uses_login_email(
 
 
 def test_owned_applicant_query_filters_and_sorts_snapshots(
-    client, candidate_application, db_session, second_user
+    client, candidate_application, db_session, test_user
 ):
     headers = _headers(client, candidate_application["recruiter"])
-    applicant_headers = _headers(client, second_user)
+    applicant_headers = _headers(client, test_user)
     job_id = candidate_application["job_id"]
     first = db_session.get(Application, candidate_application["application_id"])
     first.languages = [{"language": "French", "fluency_level": "Fluent"}]
     first.status = ApplicationStatus.INTERVIEW
     second = Application(
         job_id=job_id,
-        applicant_id=second_user["id"],
+        applicant_id=test_user["id"],
         status=ApplicationStatus.APPLIED,
         applied_at=first.applied_at + timedelta(seconds=1),
         languages=[{"language": "German", "fluency_level": "Native"}],
