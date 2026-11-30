@@ -2,7 +2,8 @@
 # Release smoke test: isolated PostgreSQL 18, disposable credentials/data, mock AI.
 set -euo pipefail
 umask 077
-export CAREERCONNECT_IMAGE=${1:?Usage: check-postgres.sh IMAGE (must already exist locally)}
+export CAREERCONNECT_IMAGE=${1:?Usage: check-postgres.sh IMAGE [SCHEMA_IMAGE] (images must already exist locally)}
+schema_image=${2:-$CAREERCONNECT_IMAGE}
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
 expected_app_id=$(docker image inspect --format '{{.Id}}' "$CAREERCONNECT_IMAGE")
 sandbox=$(mktemp -d)
@@ -104,9 +105,77 @@ if validate_schema >"$sandbox/schema-missing.log" 2>&1; then exit 1; fi
 grep -qF 'PostgreSQL schema is missing table' "$sandbox/schema-missing.log"
 [[ $(compose ps -q app) == "$old_app" ]]
 # Only the isolated operator command gets local peer-authenticated admin access.
-docker run --rm --network none --read-only "$CAREERCONNECT_IMAGE" python -m deploy.postgres_schema emit |
+docker run --rm --network none --read-only "$schema_image" python -m deploy.postgres_schema emit |
   compose exec -T --user postgres db psql -X -w -v ON_ERROR_STOP=1 -d careerconnect -q
 validate_schema
+
+# Mutate only the disposable schema, as the owner, before any app startup.
+owner_ddl() {
+  compose exec -T --user postgres db psql -X -w -v ON_ERROR_STOP=1 -d careerconnect -q \
+    -c 'SET ROLE careerconnect_schema_owner' -c "$1"
+}
+expect_schema_rejected() {
+  if validate_schema >"$sandbox/deadline-schema.log" 2>&1; then
+    printf 'Deadline schema validation unexpectedly passed: %s\n' "$1" >&2
+    exit 1
+  fi
+  grep -qF "$1" "$sandbox/deadline-schema.log"
+}
+
+deadline_index_error='PostgreSQL schema requires a valid btree index on job.deadline'
+arbiter_error='PostgreSQL schema requires a usable immediate unique index on notification.dedupe_key'
+owner_ddl 'DROP INDEX public.ix_job_deadline'
+expect_schema_rejected "$deadline_index_error"
+owner_ddl 'CREATE INDEX ix_job_deadline ON public.job (deadline)'
+owner_ddl 'ALTER TABLE public.job ALTER COLUMN deadline SET NOT NULL'
+expect_schema_rejected 'PostgreSQL schema requires nullable timestamptz for job.deadline'
+owner_ddl 'ALTER TABLE public.job ALTER COLUMN deadline DROP NOT NULL, ALTER COLUMN deadline TYPE timestamp'
+expect_schema_rejected 'PostgreSQL schema requires nullable timestamptz for job.deadline'
+owner_ddl "ALTER TABLE public.job ALTER COLUMN deadline TYPE timestamptz USING deadline AT TIME ZONE 'UTC'"
+
+owner_ddl 'DROP INDEX public.ix_notification_dedupe_key'
+expect_schema_rejected "$arbiter_error"
+for unusable_index in \
+  'CREATE INDEX ix_notification_dedupe_key ON public.notification (dedupe_key)' \
+  'CREATE UNIQUE INDEX ix_notification_dedupe_key ON public.notification (dedupe_key) WHERE dedupe_key IS NOT NULL' \
+  'CREATE UNIQUE INDEX ix_notification_dedupe_key ON public.notification (dedupe_key) NULLS NOT DISTINCT'; do
+  owner_ddl "$unusable_index"
+  expect_schema_rejected "$arbiter_error"
+  owner_ddl 'DROP INDEX public.ix_notification_dedupe_key'
+done
+
+# A failed concurrent unique build leaves a real indisvalid=false index. Keep
+# its schema and columns otherwise identical to the production arbiter.
+owner_ddl "INSERT INTO public.\"user\" (email_address, password_hash, is_recruiter, created_at, failed_attempts)
+  VALUES ('invalid-index@example.com', 'synthetic', false, now(), 0)"
+owner_ddl "INSERT INTO public.notification
+  (user_id, title, message, notification_type, is_read, created_at, dedupe_key)
+  SELECT id, 'Fixture', 'Fixture', 'DEADLINE_REMINDER', false, now(), 'fixture-duplicate'
+  FROM public.\"user\" CROSS JOIN generate_series(1, 2)
+  WHERE email_address = 'invalid-index@example.com'"
+if owner_ddl 'CREATE UNIQUE INDEX CONCURRENTLY ix_notification_dedupe_key ON public.notification (dedupe_key)' \
+  >"$sandbox/invalid-index.log" 2>&1; then
+  printf 'Expected duplicate data to fail the concurrent index build\n' >&2
+  exit 1
+fi
+grep -qF 'is duplicated' "$sandbox/invalid-index.log"
+expect_schema_rejected "$arbiter_error"
+owner_ddl "DROP INDEX public.ix_notification_dedupe_key;
+  DELETE FROM public.notification WHERE dedupe_key = 'fixture-duplicate';
+  DELETE FROM public.\"user\" WHERE email_address = 'invalid-index@example.com'"
+owner_ddl 'ALTER TABLE public.notification ADD CONSTRAINT ix_notification_dedupe_key UNIQUE (dedupe_key) DEFERRABLE'
+expect_schema_rejected "$arbiter_error"
+# PostgreSQL can infer a deferrable twin alongside an immediate index, then
+# reject the INSERT at execution time. That combination also must fail preflight.
+owner_ddl 'CREATE UNIQUE INDEX smoke_immediate_dedupe ON public.notification (dedupe_key)'
+expect_schema_rejected "$arbiter_error"
+owner_ddl 'ALTER TABLE public.notification DROP CONSTRAINT ix_notification_dedupe_key;
+  ALTER INDEX public.smoke_immediate_dedupe RENAME TO ix_notification_dedupe_key'
+owner_ddl 'ALTER TABLE public.notification ALTER COLUMN dedupe_key SET NOT NULL'
+expect_schema_rejected 'PostgreSQL schema requires nullable notification.dedupe_key'
+owner_ddl 'ALTER TABLE public.notification ALTER COLUMN dedupe_key DROP NOT NULL'
+validate_schema
+printf 'Deadline schema preflight passed (valid baseline; rejected drifted columns and indexes).\n'
 compose exec -T --user postgres db psql -X -w -v ON_ERROR_STOP=1 -d careerconnect -q \
   -c 'GRANT CREATE ON SCHEMA public TO careerconnect'
 if validate_schema >"$sandbox/schema-overprivileged.log" 2>&1; then exit 1; fi
