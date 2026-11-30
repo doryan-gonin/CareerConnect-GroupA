@@ -29,7 +29,22 @@ export async function login(page, user) {
   await page.getByLabel("Email", { exact: true }).fill(user.email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Log out", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeVisible();
+}
+
+export async function openNavMenu(page) {
+  await page
+    .getByRole("navigation", { name: "Primary" })
+    .getByRole("button", { name: "Menu", exact: true })
+    .click();
+  const menu = page.getByRole("menu", { name: "Menu", exact: true });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+export async function selectNavMenuItem(page, name) {
+  const menu = await openNavMenu(page);
+  await menu.getByRole("menuitem", { name, exact: true }).click();
 }
 
 export async function createJob(request, recruiter, overrides = {}) {

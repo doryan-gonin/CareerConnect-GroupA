@@ -1,4 +1,15 @@
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import {
+  addTransitionType,
+  startTransition,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  ViewTransition,
+  type ReactNode,
+} from "react";
+import { flushSync } from "react-dom";
 import AppearanceControl from "./components/AppearanceControl";
 import LoggedInScreen from "./components/LoggedInScreen";
 import LoginForm from "./components/LoginForm";
@@ -19,6 +30,12 @@ import { authStorage } from "./lib/authStorage";
 import { isAllowedAppPath, normalizePath, parseRoute } from "./routes";
 
 const TOKEN_STORAGE_KEY = "accessToken";
+const SHELL_NAVIGATION = "shell-navigation";
+const shellNavigationClass = { [SHELL_NAVIGATION]: "shell-route-fade", default: "none" };
+
+function isPrimaryRoute(path: string, isRecruiter: boolean) {
+  return path === "/dashboard" || path === "/jobs" || (!isRecruiter && path === "/analytics");
+}
 
 function App(): ReactNode {
   const [token, setToken] = useState(() => authStorage.getItem(TOKEN_STORAGE_KEY) || "");
@@ -26,37 +43,78 @@ function App(): ReactNode {
     () => authStorage.getItem("isRecruiter") === "true",
   );
   const initialRawPath = normalizePath(window.location.pathname);
-  const intendedPathRef = useRef(isAllowedAppPath(initialRawPath) ? initialRawPath : "/dashboard");
-  const [currentPath, setCurrentPath] = useState(() => {
-    const initialPath = normalizePath(window.location.pathname);
-    const hasToken = Boolean(authStorage.getItem(TOKEN_STORAGE_KEY));
-    if (hasToken) {
-      if (initialPath === "/recruiter/dashboard") return "/dashboard";
-      return isAllowedAppPath(initialPath) ? initialPath : "/dashboard";
-    }
-    return initialPath === "/signup" ? "/signup" : "/login";
+  const intendedPathRef = useRef(
+    isAllowedAppPath(initialRawPath) && initialRawPath !== "/login" && initialRawPath !== "/signup"
+      ? initialRawPath
+      : "/dashboard",
+  );
+  const [{ path: currentPath, resetScroll }, setLocation] = useState(() => {
+    const path = token
+      ? initialRawPath !== "/recruiter/dashboard" && isAllowedAppPath(initialRawPath)
+        ? initialRawPath
+        : "/dashboard"
+      : initialRawPath === "/signup"
+        ? "/signup"
+        : "/login";
+    return { path, resetScroll: false };
   });
+  const initialUrl = useRef({ pathname: window.location.pathname, canonicalPath: currentPath });
+  const mainRef = useRef<HTMLElement>(null);
   const [signupSuccessMessage, setSignupSuccessMessage] = useState("");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [notificationTarget, setNotificationTarget] = useState<NotificationTarget | null>(null);
 
   function navigate(newPath: string, { replace = false }: { replace?: boolean } = {}): void {
     const normalized = normalizePath(newPath);
-    if (window.location.pathname !== normalized) {
-      if (replace) {
-        window.history.replaceState(null, "", normalized);
-      } else {
-        window.history.pushState(null, "", normalized);
-      }
+    const from = window.location.pathname;
+    if (from === normalized) return;
+
+    if (replace) {
+      window.history.replaceState(null, "", normalized);
+    } else {
+      window.history.pushState(null, "", normalized);
     }
-    setCurrentPath(normalized);
+
+    const toPrimaryRoute = isPrimaryRoute(normalized, isRecruiter);
+    const next = { path: normalized, resetScroll: !replace && toPrimaryRoute };
+    // If the outgoing page is scrolled, swap and reset together instead of fading
+    // two viewports at different scroll positions. Auth and redirects stay immediate.
+    if (
+      token &&
+      !isLoggingOut &&
+      !replace &&
+      toPrimaryRoute &&
+      isPrimaryRoute(from, isRecruiter) &&
+      window.scrollY === 0 &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      typeof document.startViewTransition === "function" &&
+      CSS.supports(`selector(:active-view-transition-type(${SHELL_NAVIGATION}))`)
+    ) {
+      startTransition(() => {
+        addTransitionType(SHELL_NAVIGATION);
+        setLocation(next);
+      });
+    } else {
+      setLocation(next);
+    }
   }
 
+  const navigateFromEffect = useEffectEvent(navigate);
+
+  // In-app navigation and popstate already update history. Only canonicalize
+  // the initial URL here so a pending transition cannot rewrite a newer entry.
   useEffect(() => {
-    if (window.location.pathname !== currentPath) {
-      window.history.replaceState(null, "", currentPath);
+    const { pathname, canonicalPath } = initialUrl.current;
+    if (pathname !== canonicalPath && window.location.pathname === pathname) {
+      window.history.replaceState(null, "", canonicalPath);
     }
-  }, [currentPath]);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!resetScroll || !mainRef.current) return;
+    window.scrollTo(0, 0);
+    if (document.activeElement === document.body) mainRef.current.focus({ preventScroll: true });
+  }, [currentPath, resetScroll]);
 
   useEffect(() => {
     if (!token) return;
@@ -75,7 +133,7 @@ function App(): ReactNode {
           authStorage.removeItem("isRecruiter");
           setToken("");
           setIsRecruiter(false);
-          navigate("/login");
+          navigateFromEffect("/login");
         }
       });
 
@@ -90,7 +148,7 @@ function App(): ReactNode {
     let active = true;
     const redirect = (path: string): void => {
       queueMicrotask(() => {
-        if (active) navigate(path, { replace: true });
+        if (active) navigateFromEffect(path, { replace: true });
       });
     };
 
@@ -118,21 +176,16 @@ function App(): ReactNode {
     function handlePopState() {
       const nextPath = normalizePath(window.location.pathname);
       const hasToken = Boolean(authStorage.getItem(TOKEN_STORAGE_KEY));
-      if (hasToken) {
-        if (nextPath === "/login" || nextPath === "/signup") {
-          window.history.replaceState(null, "", "/dashboard");
-          setCurrentPath("/dashboard");
-          return;
-        }
-        setCurrentPath(isAllowedAppPath(nextPath) ? nextPath : "/dashboard");
-      } else {
-        if (nextPath !== "/signup" && nextPath !== "/login") {
-          window.history.replaceState(null, "", "/login");
-          setCurrentPath("/login");
-          return;
-        }
-        setCurrentPath(nextPath);
-      }
+      const path = hasToken
+        ? isAllowedAppPath(nextPath) && nextPath !== "/login" && nextPath !== "/signup"
+          ? nextPath
+          : "/dashboard"
+        : nextPath === "/signup"
+          ? "/signup"
+          : "/login";
+      if (window.location.pathname !== path) window.history.replaceState(null, "", path);
+      // Commit before the browser restores that history entry's scroll position.
+      flushSync(() => setLocation({ path, resetScroll: false }));
     }
 
     window.addEventListener("popstate", handlePopState);
@@ -203,62 +256,42 @@ function App(): ReactNode {
     window.scrollTo(0, 0);
   }
 
-  const route = parseRoute(currentPath);
-  if (token && route?.kind === "job-detail") {
-    const jobId = route.jobId;
-    return (
-      <JobDetailPage
-        token={token}
-        jobId={jobId}
-        isApplying={!isRecruiter && route.applying}
-        onApply={isRecruiter ? undefined : () => openApplication(jobId)}
-        onBackToPosting={() => navigate(`/jobs/${jobId}`)}
-        onNavigateJobs={() => navigate("/jobs")}
-        onNavigateDashboard={() => navigate("/dashboard")}
-        onLogout={handleLogout}
-        isLoggingOut={isLoggingOut}
-        isRecruiter={isRecruiter}
-        onNotificationClick={handleNotificationClick}
-      />
-    );
-  }
-
-  if (token && currentPath === "/jobs") {
-    return (
-      <JobSearchPage
-        token={token}
-        onLogout={handleLogout}
-        isLoggingOut={isLoggingOut}
-        onNavigateDashboard={() => navigate("/dashboard")}
-        onNavigateSavedJobs={isRecruiter ? undefined : () => navigate("/saved")}
-        onViewJob={(jobId: number) => navigate(`/jobs/${jobId}`)}
-        onApplyJob={isRecruiter ? undefined : (jobId: number) => openApplication(jobId)}
-        isRecruiter={isRecruiter}
-        onNotificationClick={handleNotificationClick}
-      />
-    );
-  }
-
-  if (token && currentPath === "/saved" && !isRecruiter) {
-    return (
-      <SavedJobsPage
-        token={token}
-        onLogout={handleLogout}
-        isLoggingOut={isLoggingOut}
-        onNavigateDashboard={() => navigate("/dashboard")}
-        onNavigateJobs={() => navigate("/jobs")}
-        onViewJob={(jobId: number) => navigate(`/jobs/${jobId}`)}
-        onNotificationClick={handleNotificationClick}
-      />
-    );
-  }
-
   if (token) {
     const parsedRoute = parseRoute(currentPath);
-    let pageContent: ReactNode = null;
+    let pageContent: ReactNode;
 
-    if (isRecruiter) {
+    if (parsedRoute?.kind === "job-detail") {
+      const { jobId, applying } = parsedRoute;
+      pageContent = (
+        <JobDetailPage
+          token={token}
+          jobId={jobId}
+          isApplying={!isRecruiter && applying}
+          onApply={isRecruiter ? undefined : () => openApplication(jobId)}
+          onBackToPosting={() => navigate(`/jobs/${jobId}`)}
+          onNavigateJobs={() => navigate("/jobs")}
+          isRecruiter={isRecruiter}
+        />
+      );
+    } else if (parsedRoute?.kind === "jobs") {
+      pageContent = (
+        <JobSearchPage
+          token={token}
+          onViewJob={(jobId) => navigate(`/jobs/${jobId}`)}
+          onApplyJob={isRecruiter ? undefined : openApplication}
+          isRecruiter={isRecruiter}
+        />
+      );
+    } else if (isRecruiter) {
       pageContent = <RecruiterDashboard token={token} notificationTarget={notificationTarget} />;
+    } else if (parsedRoute?.kind === "saved") {
+      pageContent = (
+        <SavedJobsPage
+          token={token}
+          onNavigateJobs={() => navigate("/jobs")}
+          onViewJob={(jobId) => navigate(`/jobs/${jobId}`)}
+        />
+      );
     } else if (parsedRoute?.kind === "analytics") {
       pageContent = <AnalyticsPage token={token} onBack={() => navigate("/dashboard")} />;
     } else if (parsedRoute?.kind === "interview-session") {
@@ -299,19 +332,26 @@ function App(): ReactNode {
     }
 
     return (
-      <div className="min-h-screen bg-background text-foreground">
+      <div className="app-shell min-h-screen bg-background text-foreground">
         <Navbar
           token={token}
+          currentPath={currentPath}
+          onNavigate={navigate}
           onLogout={handleLogout}
           isLoggingOut={isLoggingOut}
-          onBrowseJobs={() => navigate("/jobs")}
-          onSavedJobs={isRecruiter ? undefined : () => navigate("/saved")}
-          onInterviewPrep={isRecruiter ? undefined : () => navigate("/interview")}
-          onDashboard={currentPath !== "/dashboard" ? () => navigate("/dashboard") : undefined}
           isRecruiter={isRecruiter}
           onNotificationClick={handleNotificationClick}
         />
-        <main className="mx-auto max-w-5xl px-4 py-8">{pageContent}</main>
+        <ViewTransition default="none" update={shellNavigationClass}>
+          <main
+            id="main-content"
+            ref={mainRef}
+            tabIndex={-1}
+            className="mx-auto max-w-6xl px-4 py-6 focus-visible:focus-ring sm:px-6 sm:py-8"
+          >
+            {pageContent}
+          </main>
+        </ViewTransition>
       </div>
     );
   }

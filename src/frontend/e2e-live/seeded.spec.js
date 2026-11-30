@@ -10,7 +10,7 @@ async function login(page, role) {
   await page.getByLabel("Email", { exact: true }).fill(`cc-demo-beta-${role}@example.com`);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Log out", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Menu|Log out)$/ })).toBeVisible();
 }
 
 test("public beta routes start on HTTPS and protect the dashboard", async ({ page, request }) => {

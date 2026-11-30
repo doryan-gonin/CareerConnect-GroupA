@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, FileSearch, SearchX } from "lucide-react";
 import { cn } from "cn";
 import { recordJobView, saveJob, searchJobs, unsaveJob, type JobSearchOptions } from "../api/jobs";
-import type { Job, Notification } from "../api/types";
+import type { Job } from "../api/types";
 import { useAsyncResource } from "../hooks/useAsyncResource";
 import { useCandidateJobMetadata } from "../hooks/useCandidateJobMetadata";
 import JobListCard from "./JobListCard";
-import JobSearchPageNavbar from "./JobSearchPageNavbar";
+import JobSearchFilters from "./JobSearchFilters";
 import JobSearchPreview from "./JobSearchPreview";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Button } from "./ui/button";
@@ -15,27 +15,12 @@ import { Skeleton } from "./ui/skeleton";
 
 type Props = {
   token: string;
-  onLogout: () => void;
-  isLoggingOut: boolean;
-  onNavigateDashboard?: () => void;
-  onNavigateSavedJobs?: () => void;
   onViewJob?: (jobId: number) => void;
   onApplyJob?: (jobId: number) => void;
   isRecruiter?: boolean;
-  onNotificationClick?: (notification: Notification) => void | Promise<void>;
 };
 
-function JobSearchPage({
-  token,
-  onLogout,
-  isLoggingOut,
-  onNavigateDashboard,
-  onNavigateSavedJobs,
-  onViewJob,
-  onApplyJob,
-  isRecruiter = false,
-  onNotificationClick,
-}: Props) {
+function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Props) {
   const [search, setSearch] = useState<JobSearchOptions>({});
   const [selectedJobId, setSelectedJobId] = useState<number | null>(null);
   const [pendingSaveIds, setPendingSaveIds] = useState(() => new Set<number>());
@@ -152,23 +137,13 @@ function JobSearchPage({
   }
 
   return (
-    <div className="min-h-screen bg-muted/30 text-foreground selection:bg-accent selection:text-accent-foreground">
-      <JobSearchPageNavbar
-        token={token}
+    <div className="flex flex-col gap-6">
+      <JobSearchFilters
         onSearch={handleSearch}
         onReset={() => handleSearch({})}
-        onLogout={onLogout}
-        isLoggingOut={isLoggingOut}
         isRecruiter={isRecruiter}
-        onNavigateDashboard={onNavigateDashboard}
-        onNavigateSavedJobs={onNavigateSavedJobs}
-        onNotificationClick={onNotificationClick}
       />
-      <main
-        id="job-results"
-        tabIndex={-1}
-        className="mx-auto max-w-6xl px-4 py-5 focus-visible:outline-2 focus-visible:outline-ring sm:px-6 sm:py-6"
-      >
+      <div id="job-results" tabIndex={-1} className="focus-visible:focus-ring">
         <p
           role="status"
           className={cn(
@@ -385,7 +360,7 @@ function JobSearchPage({
             )
           )}
         </div>
-      </main>
+      </div>
     </div>
   );
 }

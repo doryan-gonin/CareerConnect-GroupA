@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, createApplication, createJob, createUser, login } from "./helpers";
+import { API, createApplication, createJob, createUser, login, selectNavMenuItem } from "./helpers";
 
 test("candidate updates their profile and uploads a PDF resume", async ({ page, request }) => {
   const candidate = await createUser(request);
@@ -39,7 +39,7 @@ test("candidate can save a job and remove it from saved jobs", async ({ page, re
     jobCard.getByRole("button", { name: "Remove saved job", exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Saved Jobs", exact: true }).click();
+  await selectNavMenuItem(page, "Saved Jobs");
   await expect(page.getByRole("heading", { name: "Saved jobs", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: job.title, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Remove saved job", exact: true }).click();
@@ -171,7 +171,7 @@ test("candidate starts an interview session and sends a practice answer", async 
   await createApplication(request, candidate, job);
 
   await login(page, candidate);
-  await page.getByRole("link", { name: "Interview Prep", exact: true }).click();
+  await selectNavMenuItem(page, "Interview Prep");
   await page.getByRole("button", { name: "New session", exact: true }).click();
   const applicationOption = page.getByRole("option").filter({ hasText: job.title });
   await page

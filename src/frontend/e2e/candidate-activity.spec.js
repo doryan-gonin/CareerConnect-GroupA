@@ -1,5 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { API, createApplication, createJob, createUser, json, login } from "./helpers";
+import {
+  API,
+  createApplication,
+  createJob,
+  createUser,
+  json,
+  login,
+  selectNavMenuItem,
+} from "./helpers";
 
 // Analytics dates are interpreted as UTC by the API.
 test.use({ timezoneId: "UTC" });
@@ -26,7 +34,7 @@ test("candidate can reopen a past interview and continue the conversation", asyn
   );
 
   await login(page, candidate);
-  await page.getByRole("link", { name: "Interview Prep", exact: true }).click();
+  await selectNavMenuItem(page, "Interview Prep");
   await expect(page.getByRole("heading", { name: "Past sessions", exact: true })).toBeVisible();
   await page.getByRole("button", { name: new RegExp(job.title) }).click();
   await expect(page).toHaveURL(`/interview/${session.id}`);
@@ -61,7 +69,7 @@ test("candidate analytics reports recorded activity and supports independent dat
   );
   await page.getByRole("button", { name: new RegExp(job.title) }).click();
   await view;
-  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("link", { name: "CareerConnect dashboard", exact: true }).click();
   await page.getByRole("button", { name: "View analytics", exact: true }).click();
 
   const chart = (unit, granularity) =>

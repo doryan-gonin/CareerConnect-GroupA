@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createJob, createUser, login } from "./helpers.js";
+import { createJob, createUser, login, selectNavMenuItem } from "./helpers.js";
 
 const storageKey = "careerconnect.appearance.v1";
 const palettes = [
@@ -122,7 +122,7 @@ test("keyboard picker keeps palette and mode independent and follows the OS only
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   const candidate = await createUser(request);
   const recruiter = await createUser(request, true);
-  await createJob(request, recruiter, { title: "Appearance Test Engineer" });
+  const job = await createJob(request, recruiter);
   await login(page, candidate);
   await expectAppearance(page, "juniper", "system", "light");
 
@@ -144,11 +144,9 @@ test("keyboard picker keeps palette and mode independent and follows the OS only
 
   await page.getByRole("link", { name: "Browse Jobs", exact: true }).click();
   await expect(page).toHaveURL(/\/jobs$/);
-  await expect(
-    page.getByRole("button", { name: "Appearance Test Engineer", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: job.title, exact: true })).toBeVisible();
   const title = await page.title();
-  expect(title).not.toBe("");
+  expect(title).toBe("CareerConnect Beta");
   await page.reload();
   await expect(page).toHaveURL(/\/jobs$/);
   await expect(page).toHaveTitle(title);
@@ -165,7 +163,7 @@ test("keyboard picker keeps palette and mode independent and follows the OS only
   await page.emulateMedia({ colorScheme: "light" });
   await expectAppearance(page, "brass", "system", "light");
   await picker(page).getByRole("button", { name: "Done" }).click();
-  await page.getByRole("button", { name: "Log out" }).click();
+  await selectNavMenuItem(page, "Log out");
   await expect(page).toHaveURL(/\/login$/);
   await expectAppearance(page, "brass", "system", "light");
 });

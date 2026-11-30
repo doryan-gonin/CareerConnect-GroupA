@@ -130,20 +130,16 @@ function SummaryStat({
 function AnalyticsPage({ token, onBack }: { token: string; onBack: () => void }) {
   return (
     <div className="flex flex-col gap-6">
-      <Button
-        type="button"
-        variant="link"
-        onClick={onBack}
-        className="self-start px-0 text-sm font-medium"
-      >
-        ← Back to dashboard
-      </Button>
-
-      <div>
-        <h1 className="text-2xl font-semibold">Analytics</h1>
-        <p className="text-sm text-muted-foreground">
-          See how your job search is going. Each graph has its own period.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Analytics</h1>
+          <p className="text-sm text-muted-foreground">
+            See how your job search is going. Each graph has its own period.
+          </p>
+        </div>
+        <Button type="button" variant="link" onClick={onBack} className="px-0">
+          ← Back to dashboard
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
