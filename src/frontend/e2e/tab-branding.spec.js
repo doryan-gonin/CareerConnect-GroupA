@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createJob, createUser, login } from "./helpers";
 
-const title = "CareerConnect Beta";
+const title = "Career Connect";
 const iconPath = "/favicon.svg";
 
 test("beta tab branding is available from the home page and a direct job link", async ({

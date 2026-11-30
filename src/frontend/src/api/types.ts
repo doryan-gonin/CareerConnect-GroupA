@@ -117,7 +117,20 @@ export interface ApplicationProfileSnapshot {
   experience?: ProfileExperienceInput[] | null;
 }
 
-export interface Profile extends ProfileDetails {
+export interface RecruiterFields {
+  company_name?: string | null;
+  job_title?: string | null;
+  location?: string | null;
+  bio?: string | null;
+}
+
+export interface RecruiterProfile
+  extends RecruiterFields, Pick<ProfileDetails, "links" | "experience"> {
+  user_id: number;
+  display_name: string;
+}
+
+export interface Profile extends ProfileDetails, RecruiterFields {
   id: number;
   user_id: number;
   first_name: string;
@@ -125,7 +138,7 @@ export interface Profile extends ProfileDetails {
   last_updated?: ISODateString | null;
 }
 
-export interface ProfileUpdate {
+export interface ProfileUpdate extends RecruiterFields {
   first_name?: string;
   last_name?: string;
 }
@@ -159,6 +172,13 @@ export interface Job {
   suggestion_score?: number | null;
   suggestion_justification?: string | null;
 }
+
+export interface RecruiterJob extends Job {
+  application_count: number;
+  latest_application_at: ISODateString | null;
+}
+
+export type RecruiterJobSort = "recent_application" | "posted_at";
 
 export interface SavedJob {
   id: number;
@@ -204,6 +224,10 @@ export interface Application extends ApplicationProfileSnapshot {
   status: ApplicationStatus;
   applied_at: ISODateString;
   updated_at?: ISODateString | null;
+  updated_by_id?: number | null;
+  updated_by_name?: string | null;
+  updated_by_company?: string | null;
+  updated_by_title?: string | null;
   message?: string | null;
 }
 

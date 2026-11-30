@@ -90,7 +90,7 @@ def test_init_db_with_target_engine():
         memory_engine.dispose()
 
 
-def test_init_db_upgrades_existing_applications_without_losing_rows(tmp_path):
+def test_init_db_upgrades_existing_applications_and_profiles_without_losing_rows(tmp_path):
     from sqlalchemy import inspect, text
     from sqlmodel import create_engine
 
@@ -99,15 +99,45 @@ def test_init_db_upgrades_existing_applications_without_losing_rows(tmp_path):
     legacy_engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
     try:
         with legacy_engine.begin() as connection:
-            connection.execute(text("CREATE TABLE application (id INTEGER PRIMARY KEY)"))
-            connection.execute(text("INSERT INTO application (id) VALUES (1)"))
+            connection.exec_driver_sql(
+                "CREATE TABLE application (id INTEGER PRIMARY KEY, status VARCHAR)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO application (id, status) VALUES (1, 'Interview')"
+            )
+            connection.exec_driver_sql(
+                "CREATE TABLE profile (id INTEGER PRIMARY KEY, first_name VARCHAR)"
+            )
+            connection.exec_driver_sql("INSERT INTO profile (id, first_name) VALUES (1, 'Mira')")
         init_db(legacy_engine)
         init_db(legacy_engine)
 
-        columns = {column["name"] for column in inspect(legacy_engine).get_columns("application")}
-        assert {"links", "languages", "education", "experience"} <= columns
+        inspector = inspect(legacy_engine)
+        assert {
+            "links",
+            "languages",
+            "education",
+            "experience",
+            "updated_by_id",
+            "attributed_at",
+        } <= {column["name"] for column in inspector.get_columns("application")}
+        assert any(
+            fk["constrained_columns"] == ["updated_by_id"]
+            and fk["referred_table"] == "user"
+            and fk["referred_columns"] == ["id"]
+            for fk in inspector.get_foreign_keys("application")
+        )
+        assert any(
+            index["column_names"] == ["updated_by_id"]
+            for index in inspector.get_indexes("application")
+        )
         with legacy_engine.connect() as connection:
-            assert connection.execute(text("SELECT id, links FROM application")).one() == (1, None)
+            assert connection.execute(
+                text("SELECT id, status, links, updated_by_id, attributed_at FROM application")
+            ).one() == (1, "Interview", None, None, None)
+            assert connection.execute(
+                text("SELECT id, first_name, company_name, job_title, location, bio FROM profile")
+            ).one() == (1, "Mira", None, None, None, None)
     finally:
         legacy_engine.dispose()
 

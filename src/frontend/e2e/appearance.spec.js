@@ -146,7 +146,7 @@ test("keyboard picker keeps palette and mode independent and follows the OS only
   await expect(page).toHaveURL(/\/jobs$/);
   await expect(page.getByRole("button", { name: job.title, exact: true })).toBeVisible();
   const title = await page.title();
-  expect(title).toBe("CareerConnect Beta");
+  expect(title).toBe("Career Connect");
   await page.reload();
   await expect(page).toHaveURL(/\/jobs$/);
   await expect(page).toHaveTitle(title);

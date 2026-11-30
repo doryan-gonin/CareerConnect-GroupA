@@ -6,6 +6,7 @@ import {
   profileLanguageSchema,
   profileLinkSchema,
   profileSchema,
+  recruiterProfileSchema,
   resumeSchema,
 } from "./schemas";
 import type {
@@ -15,24 +16,44 @@ import type {
   ProfileLanguageInput,
   ProfileLinkInput,
   ProfileUpdate,
+  RecruiterFields,
+  RecruiterProfile,
   Resume,
 } from "./types";
 
 const PROFILE_PATH = "/api/profiles/me";
 
-export function getProfile(token: string): Promise<Profile> {
+export function getProfile(token: string, signal?: AbortSignal): Promise<Profile> {
   return apiRequest(PROFILE_PATH, {
     token,
+    signal,
     fallbackError: "Failed to load profile.",
     schema: profileSchema,
   });
 }
 
+export function getRecruiterProfile(
+  token: string,
+  recruiterId: number,
+  signal: AbortSignal,
+): Promise<RecruiterProfile> {
+  return apiRequest(`/api/profiles/recruiters/${recruiterId}`, {
+    token,
+    signal,
+    fallbackError: "Failed to load recruiter profile.",
+    schema: recruiterProfileSchema,
+  });
+}
+
 export function updateProfile(
   token: string,
-  { firstName, lastName }: { firstName?: string; lastName?: string },
+  {
+    firstName,
+    lastName,
+    ...recruiterFields
+  }: RecruiterFields & { firstName?: string; lastName?: string },
 ): Promise<Profile> {
-  const body: ProfileUpdate = { first_name: firstName, last_name: lastName };
+  const body: ProfileUpdate = { first_name: firstName, last_name: lastName, ...recruiterFields };
   return apiRequest<Profile>(PROFILE_PATH, {
     token,
     method: "PUT",

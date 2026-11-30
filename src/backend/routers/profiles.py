@@ -32,10 +32,13 @@ from backend.models import (
     ProfileLinkResponse,
     ProfileResponse,
     ProfileUpdate,
+    RecruiterFields,
+    RecruiterProfileResponse,
     Resume,
     ResumeReponse,
     User,
 )
+from backend.services.recruiter_profile_service import recruiter_display_name
 
 router = APIRouter(tags=["Profiles"])
 
@@ -77,11 +80,41 @@ def update_profile(
     if payload.last_name is not None:
         profile.last_name = payload.last_name
 
+    if current_user.is_recruiter:
+        for field in RecruiterFields.model_fields:
+            if field in payload.model_fields_set:
+                value = getattr(payload, field)
+                setattr(profile, field, (value or "").strip() or None)
+
     profile.last_updated = datetime.now(timezone.utc)
 
     session.commit()
     session.refresh(profile)
     return profile
+
+
+@router.get("/recruiters/{recruiter_id}", response_model=RecruiterProfileResponse)
+def read_recruiter_profile(
+    recruiter_id: int,
+    _viewer: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+):
+    """Read the candidate-facing fields only; never create a profile on GET."""
+    recruiter = session.get(User, recruiter_id)
+    if recruiter is None or not recruiter.is_recruiter:
+        raise HTTPException(status_code=404, detail="Recruiter profile not found.")
+
+    profile = recruiter.profile
+    return RecruiterProfileResponse(
+        user_id=recruiter_id,
+        display_name=recruiter_display_name(profile),
+        company_name=profile.company_name if profile else None,
+        job_title=profile.job_title if profile else None,
+        location=profile.location if profile else None,
+        bio=profile.bio if profile else None,
+        links=profile.links if profile else [],
+        experience=profile.experience if profile else [],
+    )
 
 
 # ----------------

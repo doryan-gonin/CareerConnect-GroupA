@@ -9,6 +9,8 @@ import type {
   JobListResponse,
   Profile,
   RecruiterApplication,
+  RecruiterJob,
+  RecruiterProfile,
   Resume,
   SavedJob,
   TokenResponse,
@@ -87,8 +89,24 @@ export const profileLanguageSchema = profileLanguageFields.extend({ id: z.number
 export const profileEducationSchema = profileEducationFields.extend({ id: z.number() });
 export const profileExperienceSchema = profileExperienceFields.extend({ id: z.number() });
 
+const recruiterFields = {
+  company_name: z.string().nullish(),
+  job_title: z.string().nullish(),
+  location: z.string().nullish(),
+  bio: z.string().nullish(),
+};
+
+export const recruiterProfileSchema: z.ZodType<RecruiterProfile> = z.object({
+  ...recruiterFields,
+  user_id: z.number(),
+  display_name: z.string(),
+  links: profileLinkSchema.array(),
+  experience: profileExperienceSchema.array(),
+});
+
 export const profileSchema: z.ZodType<Profile> = z
   .object({
+    ...recruiterFields,
     id: z.number(),
     user_id: z.number(),
     first_name: z.string(),
@@ -111,7 +129,7 @@ export const resumeSchema: z.ZodType<Resume> = z
   })
   .passthrough();
 
-export const jobSchema: z.ZodType<Job> = z
+const jobFields = z
   .object({
     id: z.number(),
     recruiter_id: z.number().nullable().optional(),
@@ -134,6 +152,13 @@ export const jobSchema: z.ZodType<Job> = z
     suggestion_justification: z.string().nullable().optional(),
   })
   .passthrough();
+
+export const jobSchema: z.ZodType<Job> = jobFields;
+
+export const recruiterJobSchema: z.ZodType<RecruiterJob> = jobFields.extend({
+  application_count: z.number().int().nonnegative().default(0),
+  latest_application_at: dateString.nullable().default(null),
+});
 
 export const savedJobSchema: z.ZodType<SavedJob> = z
   .object({
@@ -169,6 +194,10 @@ export const applicationSchema: z.ZodType<Application> = z
     status: applicationStatusSchema,
     applied_at: dateString,
     updated_at: dateString.nullable().optional(),
+    updated_by_id: z.number().nullish(),
+    updated_by_name: z.string().nullish(),
+    updated_by_company: z.string().nullish(),
+    updated_by_title: z.string().nullish(),
     message: z.string().nullable().optional(),
   })
   .passthrough();

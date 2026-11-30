@@ -13,12 +13,39 @@ from backend.models import (
     ApplicationStatus,
     ApplicationStatusUpdate,
     Job,
+    Profile,
     Resume,
     User,
 )
 from backend.services.notification_service import notify_status_change
+from backend.services.recruiter_profile_service import (
+    application_attribution,
+    attributed_recruiter_id,
+    get_recruiter_profiles,
+    recruiter_display_name,
+)
 
 router = APIRouter(tags=["Applications"])
+
+
+def _application_detail(
+    application: Application, job: Job, resume: Resume | None, updater: Profile | None
+) -> ApplicationDetailResponse:
+    return ApplicationDetailResponse.model_validate(
+        {
+            **application.model_dump(),
+            **application_attribution(
+                attributed_recruiter_id(application), updater, job.company_name
+            ),
+            "resume_name": resume.file_name if resume else None,
+            "job_title": job.title,
+            "company_name": job.company_name,
+            "location": job.location,
+            "category": job.category,
+            "job_type": job.job_type,
+            "job_schedule": job.job_schedule,
+        }
+    )
 
 
 @router.get("/me", response_model=List[ApplicationDetailResponse])
@@ -38,7 +65,10 @@ def list_my_applications(
     statement = (
         select(Application, Job, Resume)
         .join(Job, Application.job_id == Job.id)
-        .outerjoin(Resume, Application.resume_id == Resume.id)
+        .outerjoin(
+            Resume,
+            (Application.resume_id == Resume.id) & (Application.applicant_id == Resume.user_id),
+        )
         .where(Application.applicant_id == current_user.id)
     )
 
@@ -48,33 +78,18 @@ def list_my_applications(
     statement = statement.order_by(col(Application.applied_at).desc())
     results = session.exec(statement).all()
 
-    application_cards: List[ApplicationDetailResponse] = []
-    for app_record, job_record, resume_record in results:
-        application_cards.append(
-            ApplicationDetailResponse(
-                id=app_record.id,
-                job_id=app_record.job_id,
-                applicant_id=app_record.applicant_id,
-                resume_id=app_record.resume_id,
-                resume_name=resume_record.file_name if resume_record else None,
-                cover_letter=app_record.cover_letter,
-                links=app_record.links,
-                languages=app_record.languages,
-                education=app_record.education,
-                experience=app_record.experience,
-                status=app_record.status,
-                applied_at=app_record.applied_at,
-                updated_at=app_record.updated_at,
-                job_title=job_record.title,
-                company_name=job_record.company_name,
-                location=job_record.location,
-                category=job_record.category,
-                job_type=job_record.job_type,
-                job_schedule=job_record.job_schedule,
-            )
-        )
-
-    return application_cards
+    profiles = get_recruiter_profiles(
+        session,
+        {
+            recruiter_id
+            for app, _, _ in results
+            if (recruiter_id := attributed_recruiter_id(app)) is not None
+        },
+    )
+    return [
+        _application_detail(app, job, resume, profiles.get(attributed_recruiter_id(app)))
+        for app, job, resume in results
+    ]
 
 
 @router.get("/{application_id}", response_model=ApplicationDetailResponse)
@@ -109,28 +124,11 @@ def get_application(
         )
 
     resume = session.get(Resume, application.resume_id) if application.resume_id else None
-
-    return ApplicationDetailResponse(
-        id=application.id,
-        job_id=application.job_id,
-        applicant_id=application.applicant_id,
-        resume_id=application.resume_id,
-        resume_name=resume.file_name if resume else None,
-        cover_letter=application.cover_letter,
-        links=application.links,
-        languages=application.languages,
-        education=application.education,
-        experience=application.experience,
-        status=application.status,
-        applied_at=application.applied_at,
-        updated_at=application.updated_at,
-        job_title=job.title,
-        company_name=job.company_name,
-        location=job.location,
-        category=job.category,
-        job_type=job.job_type,
-        job_schedule=job.job_schedule,
-    )
+    if resume and resume.user_id != application.applicant_id:
+        resume = None
+    updater_id = attributed_recruiter_id(application)
+    profiles = get_recruiter_profiles(session, {updater_id} if updater_id is not None else set())
+    return _application_detail(application, job, resume, profiles.get(updater_id))
 
 
 @router.delete("/{application_id}", status_code=status.HTTP_200_OK)
@@ -172,7 +170,7 @@ def update_application_status(
     Update the status of an application (e.g. Applied -> Under Review -> Interview -> Offered / Rejected).
     Restricted to the recruiter who posted the job.
     """
-    application = session.get(Application, application_id)
+    application = session.get(Application, application_id, with_for_update=True)
     if not application:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -187,34 +185,29 @@ def update_application_status(
         )
 
     old_status = application.status
-    application.status = payload.status
-    application.updated_at = datetime.now(timezone.utc)
-    session.add(application)
-
     if old_status != payload.status:
+        application.status = payload.status
+        application.updated_at = datetime.now(timezone.utc)
+        application.attributed_at = application.updated_at
+        application.updated_by_id = current_user.id
+        session.add(application)
         notify_status_change(
             session=session,
             application=application,
             job=job,
             old_status=old_status,
             new_status=payload.status,
+            updated_by_name=recruiter_display_name(current_user.profile),
         )
 
-    session.commit()
-    session.refresh(application)
-
-    return ApplicationResponse(
-        id=application.id,
-        job_id=application.job_id,
-        applicant_id=application.applicant_id,
-        resume_id=application.resume_id,
-        cover_letter=application.cover_letter,
-        links=application.links,
-        languages=application.languages,
-        education=application.education,
-        experience=application.experience,
-        status=application.status,
-        applied_at=application.applied_at,
-        updated_at=application.updated_at,
-        message=f"Application status updated to '{application.status.value}'.",
+    updater_id = attributed_recruiter_id(application)
+    profiles = get_recruiter_profiles(session, {updater_id} if updater_id is not None else set())
+    response = ApplicationResponse.model_validate(
+        {
+            **application.model_dump(),
+            **application_attribution(updater_id, profiles.get(updater_id), job.company_name),
+            "message": f"Application status updated to '{application.status.value}'.",
+        }
     )
+    session.commit()
+    return response

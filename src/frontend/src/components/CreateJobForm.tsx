@@ -1,6 +1,8 @@
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { createJob } from "../api/jobs";
 import { jobFormSchema } from "../api/schemas";
+import { getProfile } from "../api/profiles";
+import { useAsyncResource } from "../hooks/useAsyncResource";
 import { readDeadlineInput } from "../utils/deadline";
 import JobDeadlineField from "./JobDeadlineField";
 import SliderNumberInput from "./SliderNumberInput";
@@ -54,6 +56,10 @@ const initialForm = {
 
 export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
   const [form, setForm] = useState<FormState>(initialForm);
+  const [companyEdited, setCompanyEdited] = useState(false);
+  const loadProfile = useCallback((signal: AbortSignal) => getProfile(token, signal), [token]);
+  const { data: profile } = useAsyncResource(loadProfile, [loadProfile]);
+  const companyName = companyEdited ? form.company_name : (profile?.company_name ?? "");
   const [categorySelect, setCategorySelect] = useState(PRESET_CATEGORIES[0]);
   const [customCategory, setCustomCategory] = useState("");
   const [deadlineInput, setDeadlineInput] = useState("");
@@ -65,6 +71,7 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
     event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
   ) {
     const { name, value } = event.target;
+    if (name === "company_name") setCompanyEdited(true);
     setForm((previous) => ({ ...previous, [name]: value }));
   }
 
@@ -92,6 +99,7 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
 
     const payload: JobCreate = {
       ...form,
+      company_name: companyName,
       category: finalCategory,
       deadline,
       job_type: isJobType(form.job_type) ? form.job_type : undefined,
@@ -170,7 +178,7 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
             <Input
               id="create-job-company"
               name="company_name"
-              value={form.company_name}
+              value={companyName}
               onChange={handleChange}
               placeholder="e.g. Acme Corp"
               required

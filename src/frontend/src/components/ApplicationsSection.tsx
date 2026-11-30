@@ -108,6 +108,7 @@ function ApplicationsSection({ token }: { token: string }) {
             {applications.map((application) => (
               <ApplicationListItem
                 key={application.id}
+                token={token}
                 application={application}
                 isWorking={actionId === application.id}
                 onWithdraw={(item) => void handleWithdraw(item.id, item.job_title)}

@@ -1,10 +1,11 @@
 import math
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated, List
+from typing import Annotated, List, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
+from sqlalchemy import case
 from sqlmodel import Session, col, func, or_, select
 
 from backend.database import get_session
@@ -20,6 +21,7 @@ from backend.models import (
     ApplicationResponse,
     ApplicationStatus,
     Job,
+    JobApplicantResponse,
     JobCreate,
     JobListResponse,
     JobResponse,
@@ -31,6 +33,7 @@ from backend.models import (
     JobUpdate,
     JobViewLog,
     Profile,
+    RecruiterJobResponse,
     Resume,
     SavedJobWithUserResponse,
     SearchLog,
@@ -39,6 +42,11 @@ from backend.models import (
 )
 from backend.services.deadline_service import unexpired_jobs
 from backend.services.notification_service import notify_new_application_received
+from backend.services.recruiter_profile_service import (
+    application_attribution,
+    attributed_recruiter_id,
+    get_recruiter_profiles,
+)
 from backend.services.saved_job_service import list_bookmarks, remove_bookmark, save_bookmark
 from backend.services.suggestion_service import get_cached_suggestions, refresh_suggestions
 
@@ -94,20 +102,39 @@ def unsave_job(
     remove_bookmark(session, current_user.id, job_id)
 
 
-@router.get("/mine", response_model=List[JobResponse])
+@router.get("/mine", response_model=List[RecruiterJobResponse])
 def list_my_jobs(
     current_user: Annotated[User, Depends(get_current_recruiter)],
     session: Annotated[Session, Depends(get_session)],
+    sort_by: Literal["recent_application", "posted_at"] = "recent_application",
 ):
-    """
-    Return all job postings created by the authenticated recruiter,
-    including active and closed postings.
-    """
+    """Return the recruiter's active and closed postings with application activity."""
+    application_count = func.count(Application.id)
+    latest_application = func.max(Application.applied_at, type_=col(Application.applied_at).type)
     statement = (
-        select(Job).where(Job.recruiter_id == current_user.id).order_by(col(Job.posted_at).desc())
+        select(Job, application_count, latest_application)
+        .outerjoin(Application, Application.job_id == Job.id)
+        .where(Job.recruiter_id == current_user.id)
+        .group_by(col(Job.id))
     )
-
-    return session.exec(statement).all()
+    posted_order = (col(Job.posted_at).desc(), col(Job.id).desc())
+    statement = statement.order_by(
+        *(
+            (latest_application.desc().nulls_last(), *posted_order)
+            if sort_by == "recent_application"
+            else posted_order
+        )
+    )
+    return [
+        RecruiterJobResponse.model_validate(
+            {
+                **job.model_dump(),
+                "application_count": count,
+                "latest_application_at": latest,
+            }
+        )
+        for job, count, latest in session.exec(statement)
+    ]
 
 
 @router.post("/suggestions/refresh")
@@ -328,11 +355,18 @@ def list_jobs(
     )
 
 
-@router.get("/{job_id}/applications")
+_APPLICATION_PIPELINE = {status: index for index, status in enumerate(ApplicationStatus)}
+
+
+@router.get("/{job_id}/applications", response_model=List[JobApplicantResponse])
 def get_job_applications(
     job_id: int,
     current_user: Annotated[User, Depends(get_current_recruiter)],
     session: Annotated[Session, Depends(get_session)],
+    status: Annotated[list[ApplicationStatus] | None, Query()] = None,
+    language: str | None = Query(default=None, max_length=80),
+    sort_by: Literal["applied_at", "status"] = "applied_at",
+    sort_order: JobSortOrder = JobSortOrder.DESC,
 ):
     # Verify that the job exists.
     job = session.get(Job, job_id)
@@ -346,12 +380,45 @@ def get_job_applications(
             status_code=403, detail="You can only view applicants for your own jobs."
         )
 
-    applications = session.exec(
-        select(Application)
-        .where(Application.job_id == job_id)
-        .order_by(Application.applied_at.desc())
-    ).all()
+    statement = select(Application).where(Application.job_id == job_id)
+    if status:
+        statement = statement.where(col(Application.status).in_(status))
+    order_columns = [col(Application.applied_at), col(Application.id)]
+    if sort_by == "status":
+        order_columns.insert(
+            0,
+            case(
+                *(
+                    (Application.status == status, rank)
+                    for status, rank in _APPLICATION_PIPELINE.items()
+                )
+            ),
+        )
+    statement = statement.order_by(
+        *(
+            column.desc() if sort_order == JobSortOrder.DESC else column.asc()
+            for column in order_columns
+        )
+    )
+    applications = session.exec(statement).all()
+    if language and (query := language.strip().casefold()):
+        applications = [
+            app
+            for app in applications
+            if any(
+                query in str(entry.get("language") or "").casefold()
+                for entry in app.languages or []
+            )
+        ]
 
+    profiles = get_recruiter_profiles(
+        session,
+        {
+            recruiter_id
+            for app in applications
+            if (recruiter_id := attributed_recruiter_id(app)) is not None
+        },
+    )
     results = []
 
     for application in applications:
@@ -373,26 +440,22 @@ def get_job_applications(
 
         first_name = profile.first_name if profile else ""
         last_name = profile.last_name if profile else ""
+        updater_id = attributed_recruiter_id(application)
 
         results.append(
             {
-                "id": application.id,
-                "job_id": application.job_id,
-                "applicant_id": application.applicant_id,
+                **application.model_dump(),
+                **application_attribution(
+                    updater_id,
+                    profiles.get(updater_id),
+                    job.company_name,
+                ),
                 "applicant_name": (
                     f"{first_name} {last_name}".strip() or f"Applicant #{application.applicant_id}"
                 ),
                 "applicant_email": (str(applicant.email_address) if applicant else None),
                 "resume_id": resume.id if resume else None,
                 "resume_name": resume.file_name if resume else None,
-                "cover_letter": application.cover_letter,
-                "links": application.links,
-                "languages": application.languages,
-                "education": application.education,
-                "experience": application.experience,
-                "status": application.status,
-                "applied_at": application.applied_at,
-                "updated_at": application.updated_at,
             }
         )
 

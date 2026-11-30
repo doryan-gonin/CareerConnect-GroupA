@@ -5,6 +5,7 @@ import { getMyApplications, submitApplication } from "../api/applications";
 import JobDeadline from "./JobDeadline";
 import ApplicationForm from "./ApplicationForm";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
+import RecruiterProfileDialog from "./RecruiterProfileDialog";
 import MarkdownView from "./MarkdownView";
 import type { ApplicationStatus, ApplicationSubmission, Job } from "../api/types";
 import { Alert, AlertDescription } from "./ui/alert";
@@ -202,6 +203,15 @@ function JobDetailPage({
             <h1 className="text-2xl font-bold sm:text-3xl">{job.title}</h1>
             <p className="text-sm text-muted-foreground">{job.location}</p>
             <JobDeadline value={job.deadline} />
+            {!isRecruiter && job.recruiter_id != null && (
+              <div>
+                <RecruiterProfileDialog
+                  token={token}
+                  recruiterId={job.recruiter_id}
+                  label="View Recruiter Profile"
+                />
+              </div>
+            )}
           </CardHeader>
           <CardContent>
             <div className="my-6 grid grid-cols-2 gap-4 rounded-xl bg-muted/40 p-4 sm:grid-cols-3 sm:p-6">
