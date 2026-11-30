@@ -184,7 +184,7 @@ for (const viewport of [
     await expectFade(page, 1);
     await nav.getByRole("link", { name: "Browse Jobs", exact: true }).click();
     await expectRoute("/jobs", "Browse jobs", "Browse Jobs");
-    await expectFade(page, 2);
+    await expectFade(page, 2, { live: true });
     await expect(page.getByRole("form", { name: "Search job postings" })).toBeVisible();
     await page.goBack();
     await expectRoute("/analytics", "Analytics");

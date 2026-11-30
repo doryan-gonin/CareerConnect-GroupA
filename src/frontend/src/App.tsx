@@ -96,9 +96,15 @@ function App(): ReactNode {
 
   function updatePage(path: string, scroll: RouteScroll, animate: boolean, snapshot = true) {
     const motion = animate && canAnimateRoute();
-    // A classic vertical scrollbar makes the browser's native snapshot
-    // overlay 15–17px wider than the client area. Fade the live main instead.
-    const native = motion && snapshot && window.innerWidth === document.documentElement.clientWidth;
+    // Browse Jobs opens portaled controls immediately. The browser excludes
+    // named snapshot descendants from hit testing while a fade is active.
+    // A live fade also avoids classic-scrollbar overflow in the native overlay.
+    const native =
+      motion &&
+      snapshot &&
+      path !== "/jobs" &&
+      !document.documentElement.matches(":active-view-transition") &&
+      window.innerWidth === document.documentElement.clientWidth;
     const next = { path, scroll: { ...scroll, fadeIn: motion && !native } };
     if (native) {
       startTransition(() => {
