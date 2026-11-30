@@ -152,7 +152,7 @@ function JobSearchPage({
   }
 
   return (
-    <div className="min-h-screen bg-muted/30 text-foreground selection:bg-purple-200 selection:text-purple-950">
+    <div className="min-h-screen bg-muted/30 text-foreground selection:bg-accent selection:text-accent-foreground">
       <JobSearchPageNavbar
         token={token}
         onSearch={handleSearch}
@@ -167,7 +167,7 @@ function JobSearchPage({
       <main
         id="job-results"
         tabIndex={-1}
-        className="mx-auto max-w-6xl px-4 py-5 focus-visible:outline-2 focus-visible:outline-purple-700 sm:px-6 sm:py-6"
+        className="mx-auto max-w-6xl px-4 py-5 focus-visible:outline-2 focus-visible:outline-ring sm:px-6 sm:py-6"
       >
         <p
           role="status"
@@ -200,7 +200,7 @@ function JobSearchPage({
                 id="job-results-heading"
                 ref={resultsHeading}
                 tabIndex={-1}
-                className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
+                className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
               >
                 Job results
               </h2>

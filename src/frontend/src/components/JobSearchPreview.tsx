@@ -56,7 +56,7 @@ export default function JobSearchPreview({
               id="job-preview-title"
               ref={headingRef}
               tabIndex={-1}
-              className="scroll-mt-16 rounded-sm text-xl leading-tight font-semibold tracking-tight wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700 sm:text-2xl"
+              className="scroll-mt-16 rounded-sm text-xl leading-tight font-semibold tracking-tight wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:text-2xl"
             >
               {job.title}
             </h2>
@@ -123,8 +123,8 @@ export default function JobSearchPreview({
         </dl>
         <JobDeadline value={job.deadline} />
         {job.ai_suggested && job.suggestion_justification && (
-          <p className="flex items-start gap-2 rounded-lg bg-purple-50 px-3 py-2.5 text-sm leading-relaxed wrap-anywhere text-purple-950">
-            <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-purple-800" />
+          <p className="flex items-start gap-2 rounded-lg bg-accent px-3 py-2.5 text-sm leading-relaxed wrap-anywhere text-accent-foreground">
+            <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             <span className="min-w-0">
               <strong className="font-semibold">Why this was suggested:</strong>{" "}
               {job.suggestion_justification}

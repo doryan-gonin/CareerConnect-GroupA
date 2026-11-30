@@ -1,0 +1,176 @@
+@theme inline {
+  --color-info: var(--info);
+  --color-info-surface: var(--info-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-interview: var(--interview);
+  --color-interview-surface: var(--interview-surface);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-success-border: var(--success-border);
+  --color-success-hover: var(--success-hover);
+}
+
+/* Status colors communicate the same meanings in every palette. */
+:root {
+  --info: #15538f;
+  --info-surface: #e5f1fd;
+  --warning: #785200;
+  --warning-surface: #fff1c7;
+  --interview: #644190;
+  --interview-surface: #f1e8ff;
+  --success: #21643b;
+  --success-surface: #e4f5e9;
+  --success-border: #4c8c60;
+  --success-hover: #d2eddc;
+}
+
+:root.dark {
+  --info: #aad5ff;
+  --info-surface: #213951;
+  --warning: #ffda81;
+  --warning-surface: #463613;
+  --interview: #dec3ff;
+  --interview-surface: #3e2b59;
+  --success: #a6e5b8;
+  --success-surface: #1e3d2b;
+  --success-border: #6ea581;
+  --success-hover: #284b36;
+}
+
+/* Plum inherits the original CareerConnect tokens in index.css. */
+:root[data-palette="harbor"] {
+  --background: #f0f7fc;
+  --foreground: #142b43;
+  --card: #fbfdff;
+  --popover: #f8fcff;
+  --primary: #155790;
+  --primary-foreground: #fff;
+  --primary-hover: #0d4475;
+  --secondary: #deedf9;
+  --secondary-foreground: #17456d;
+  --muted: #e8f0f7;
+  --muted-foreground: #465e75;
+  --accent: #d6e9f9;
+  --accent-foreground: #123e65;
+  --selection-border: #527aa1;
+  --border: #cddce9;
+  --input: #6d849a;
+  --control: #fbfdff;
+  --control-hover: #466d91;
+  --disabled: #e7eff5;
+  --disabled-foreground: #4d647a;
+  --ring: #175b98;
+  --loading: #dbe7f1;
+  --scrim: rgb(12 34 52 / 46%);
+  --flyout-shadow: 0 8px 20px -6px rgb(17 45 70 / 23%), 0 2px 4px rgb(17 45 70 / 8%);
+  --modal-shadow: 0 24px 64px -20px rgb(12 34 52 / 45%), 0 6px 16px rgb(12 34 52 / 15%);
+}
+
+:root[data-palette="harbor"].dark {
+  --background: #0f1b29;
+  --foreground: #e6f2ff;
+  --card: #172637;
+  --popover: #1e3043;
+  --primary: #90ccff;
+  --primary-foreground: #142e46;
+  --primary-hover: #bce1ff;
+  --secondary: #263e55;
+  --secondary-foreground: #cee9ff;
+  --muted: #202f40;
+  --muted-foreground: #b1c5d8;
+  --accent: #2b4560;
+  --accent-foreground: #e1f2ff;
+  --selection-border: #85aacb;
+  --border: #354c62;
+  --input: #8299ae;
+  --control: #172637;
+  --control-hover: #a3c0d7;
+  --disabled: #233448;
+  --disabled-foreground: #b0c1d2;
+  --ring: #a5d7ff;
+  --loading: #2d435a;
+  --scrim: rgb(5 12 20 / 70%);
+  --flyout-shadow: 0 8px 20px -6px rgb(4 9 17 / 58%), 0 2px 4px rgb(4 9 17 / 24%);
+  --modal-shadow: 0 24px 64px -20px rgb(4 9 17 / 70%), 0 6px 16px rgb(4 9 17 / 36%);
+}
+
+:root[data-palette="clay"] {
+  --background: #faf2e9;
+  --foreground: #35251c;
+  --card: #fffbf6;
+  --popover: #fffaf2;
+  --primary: #963e27;
+  --primary-foreground: #fff;
+  --primary-hover: #7d2d1a;
+  --secondary: #f7e4d5;
+  --secondary-foreground: #713720;
+  --muted: #f2e8dd;
+  --muted-foreground: #6d5547;
+  --accent: #f3dfd0;
+  --accent-foreground: #682f1b;
+  --selection-border: #ac7053;
+  --border: #e5d5c5;
+  --input: #947967;
+  --control: #fffcf8;
+  --control-hover: #935f45;
+  --disabled: #f3e9df;
+  --disabled-foreground: #725c4d;
+  --ring: #994328;
+  --loading: #eddfd1;
+  --scrim: rgb(53 28 16 / 46%);
+  --flyout-shadow: 0 8px 20px -6px rgb(67 38 22 / 23%), 0 2px 4px rgb(67 38 22 / 8%);
+  --modal-shadow: 0 24px 64px -20px rgb(53 28 16 / 45%), 0 6px 16px rgb(53 28 16 / 15%);
+}
+
+:root[data-palette="clay"].dark {
+  --background: #211811;
+  --foreground: #f8eee3;
+  --card: #2d2119;
+  --popover: #362820;
+  --primary: #ffb595;
+  --primary-foreground: #4a2417;
+  --primary-hover: #ffcfb7;
+  --secondary: #4b3427;
+  --secondary-foreground: #ffdfca;
+  --muted: #382c24;
+  --muted-foreground: #cfb9a9;
+  --accent: #51382a;
+  --accent-foreground: #ffe8d8;
+  --selection-border: #ca9276;
+  --border: #534034;
+  --input: #a48c7b;
+  --control: #2d2119;
+  --control-hover: #c8a58d;
+  --disabled: #3d3027;
+  --disabled-foreground: #cdb8a8;
+  --ring: #ffc2a5;
+  --loading: #4a392e;
+  --scrim: rgb(15 9 5 / 70%);
+  --flyout-shadow: 0 8px 20px -6px rgb(12 6 3 / 58%), 0 2px 4px rgb(12 6 3 / 24%);
+  --modal-shadow: 0 24px 64px -20px rgb(12 6 3 / 70%), 0 6px 16px rgb(12 6 3 / 36%);
+}
+
+/* Palette previews remain recognizable regardless of the active palette. */
+.appearance-swatch {
+  flex: none;
+  border: 1px solid var(--input);
+  border-radius: 50%;
+}
+
+.appearance-swatch[data-swatch="plum"] {
+  background: light-dark(#741ab3, #cb9df6);
+}
+
+.appearance-swatch[data-swatch="harbor"] {
+  background: light-dark(#155790, #90ccff);
+}
+
+.appearance-swatch[data-swatch="clay"] {
+  background: light-dark(#963e27, #ffb595);
+}
+
+/* Also paint the canvas while the application body is still empty. */
+html {
+  background-color: var(--background);
+}

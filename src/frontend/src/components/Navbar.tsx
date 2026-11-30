@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Notification } from "../api/types";
+import AppearanceControl from "./AppearanceControl";
 import NotificationBell from "./NotificationBell";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -56,7 +57,7 @@ function Navbar({
   onNotificationClick,
 }: NavbarProps) {
   return (
-    <header className="border-b border-gray-200 bg-white">
+    <header className="border-b bg-card text-card-foreground">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-y-2 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <Button
@@ -77,7 +78,7 @@ function Navbar({
             }
             className="h-auto cursor-pointer p-0 text-xl font-bold text-foreground"
           >
-            Career<span className="text-purple-600">Connect</span>
+            Career<span className="text-primary">Connect</span>
           </Button>
           {isRecruiter && <Badge variant="secondary">Recruiter</Badge>}
         </div>
@@ -102,6 +103,7 @@ function Navbar({
               Interview Prep
             </NavLink>
           )}
+          <AppearanceControl />
           <NotificationBell token={token} onNotificationClick={onNotificationClick} />
           <Button variant="outline" size="sm" onClick={onLogout} disabled={isLoggingOut}>
             {isLoggingOut ? "Logging out…" : "Log out"}

@@ -10,7 +10,7 @@ function PasswordRequirements({ password }: PasswordRequirementsProps) {
       {passwordRules.map((rule) => {
         const met = rule.test(password);
         return (
-          <li key={rule.label} className={met ? "text-green-600" : "text-gray-500"}>
+          <li key={rule.label} className={met ? "text-success" : "text-muted-foreground"}>
             {met ? "✓" : "○"} {rule.label}
           </li>
         );

@@ -50,7 +50,7 @@ function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold text-gray-900">Create your account</h1>
+      <h1 className="text-2xl font-semibold text-foreground">Create your account</h1>
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -125,7 +125,7 @@ function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
       <Button type="submit" disabled={isSubmitting} className="mt-2">
         {isSubmitting ? "Creating account…" : "Sign up"}
       </Button>
-      <p className="text-center text-sm text-gray-600">
+      <p className="text-center text-sm text-muted-foreground">
         Already have an account?{" "}
         <a
           href="/login"

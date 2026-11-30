@@ -3,6 +3,7 @@ import { Search, Sparkles } from "lucide-react";
 import type { JobSearchOptions } from "../api/jobs";
 import type { Notification } from "../api/types";
 import { JOB_SCHEDULES, JOB_TYPES, PRESET_CATEGORIES } from "../constants/jobs";
+import AppearanceControl from "./AppearanceControl";
 import LocationAutocomplete from "./LocationAutocomplete";
 import NotificationBell from "./NotificationBell";
 import { Button } from "./ui/button";
@@ -126,7 +127,7 @@ function JobSearchPageNavbar({
     <header className="border-b bg-background">
       <a
         href="#job-results"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:ring-2 focus:ring-purple-700"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:ring-2 focus:ring-ring"
       >
         Skip to job results
       </a>
@@ -148,9 +149,9 @@ function JobSearchPageNavbar({
               onNavigateDashboard();
             }
           }}
-          className="rounded-sm py-1 text-xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
+          className="rounded-sm py-1 text-xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         >
-          Career<span className="text-purple-700">Connect</span>
+          Career<span className="text-primary">Connect</span>
         </a>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
           {onNavigateDashboard && (
@@ -193,6 +194,7 @@ function JobSearchPageNavbar({
               Saved Jobs
             </Button>
           )}
+          <AppearanceControl />
           <NotificationBell token={token} onNotificationClick={onNotificationClick} />
           <Button
             variant="outline"
@@ -205,7 +207,7 @@ function JobSearchPageNavbar({
           </Button>
         </div>
       </nav>
-      <div className="border-t bg-purple-50/55">
+      <div className="border-t bg-secondary/45">
         <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Browse jobs</h1>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -251,7 +253,7 @@ function JobSearchPageNavbar({
                 <Search aria-hidden="true" /> Search
               </Button>
             </div>
-            <div className="grid gap-x-3 gap-y-2 border-t border-purple-950/10 pt-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <div className="grid gap-x-3 gap-y-2 border-t pt-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
               <div
                 role="group"
                 aria-label="Refine results"

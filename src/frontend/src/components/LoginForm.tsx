@@ -43,7 +43,7 @@ function LoginForm({ successMessage = "", onLoggedIn, onSwitchToSignup }: LoginF
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold text-gray-900">Log in</h1>
+      <h1 className="text-2xl font-semibold text-foreground">Log in</h1>
       {successMessage && (
         <Alert>
           <AlertDescription>{successMessage}</AlertDescription>
@@ -83,7 +83,7 @@ function LoginForm({ successMessage = "", onLoggedIn, onSwitchToSignup }: LoginF
       <Button type="submit" disabled={isSubmitting} className="mt-2">
         {isSubmitting ? "Logging in…" : "Log in"}
       </Button>
-      <p className="text-center text-sm text-gray-600">
+      <p className="text-center text-sm text-muted-foreground">
         Need an account?{" "}
         <a
           href="/signup"

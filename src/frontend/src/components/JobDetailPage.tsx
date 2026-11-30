@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { getJobById } from "../api/jobs";
 import { getMyApplications, submitApplication } from "../api/applications";
+import AppearanceControl from "./AppearanceControl";
 import JobDeadline from "./JobDeadline";
 import ApplicationForm from "./ApplicationForm";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
@@ -189,6 +190,7 @@ function JobDetailPage({
                 Dashboard
               </a>
             )}
+            <AppearanceControl />
             <NotificationBell token={token} onNotificationClick={onNotificationClick} />
             <Button
               type="button"

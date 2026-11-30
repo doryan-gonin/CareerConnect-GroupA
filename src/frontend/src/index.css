@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "./appearance.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -81,11 +82,11 @@ body {
   --muted-foreground: #655672;
   --accent: #ede2fa;
   --accent-foreground: #4d1d70;
-  --selection-border: #9e72be;
+  --selection-border: #9669b7;
   --destructive: #a32c48;
   --destructive-surface: #fff0f3;
   --destructive-hover: #f9dce5;
-  --destructive-border: #d994a6;
+  --destructive-border: #b66a7e;
   --border: #e1d8eb;
   --input: #90809e;
   --control: #fff;
@@ -138,7 +139,7 @@ body {
   --destructive: #ffa6bb;
   --destructive-surface: #432632;
   --destructive-hover: #573040;
-  --destructive-border: #a76176;
+  --destructive-border: #ad6d80;
   --border: #473952;
   --input: #897a98;
   --control: #22192c;
