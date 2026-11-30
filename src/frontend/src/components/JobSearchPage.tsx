@@ -219,7 +219,7 @@ function JobSearchPage({ token, onViewJob, onApplyJob, isRecruiter = false }: Pr
                   id="job-results-heading"
                   ref={resultsHeading}
                   tabIndex={-1}
-                  className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-purple-700"
+                  className="rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
                 >
                   Job results
                 </h2>

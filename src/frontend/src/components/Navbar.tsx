@@ -2,6 +2,7 @@ import { Menu } from "@base-ui/react/menu";
 import { ChevronDown, Menu as MenuIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 import type { Notification } from "../api/types";
+import AppearanceControl from "./AppearanceControl";
 import NotificationBell from "./NotificationBell";
 import { Button } from "./ui/button";
 import {
@@ -96,6 +97,7 @@ export default function Navbar({
           ))}
         </div>
         <div className="col-start-2 row-start-1 flex items-center gap-1 sm:col-start-3">
+          <AppearanceControl />
           <NotificationBell token={token} onNotificationClick={onNotificationClick} />
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger

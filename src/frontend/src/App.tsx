@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
+import AppearanceControl from "./components/AppearanceControl";
 import LoggedInScreen from "./components/LoggedInScreen";
 import LoginForm from "./components/LoginForm";
 import SignupForm from "./components/SignupForm";
@@ -25,6 +26,7 @@ import SavedJobsPage from "./components/SavedJobsPage";
 import { logoutUser, getCurrentUser } from "./api/auth";
 import { getApplication } from "./api/applications";
 import type { Notification, NotificationTarget } from "./api/types";
+import { authStorage } from "./lib/authStorage";
 import { isAllowedAppPath, normalizePath, parseRoute } from "./routes";
 
 const TOKEN_STORAGE_KEY = "accessToken";
@@ -36,9 +38,9 @@ function isPrimaryRoute(path: string, isRecruiter: boolean) {
 }
 
 function App(): ReactNode {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY) || "");
+  const [token, setToken] = useState(() => authStorage.getItem(TOKEN_STORAGE_KEY) || "");
   const [isRecruiter, setIsRecruiter] = useState(
-    () => localStorage.getItem("isRecruiter") === "true",
+    () => authStorage.getItem("isRecruiter") === "true",
   );
   const initialRawPath = normalizePath(window.location.pathname);
   const intendedPathRef = useRef(
@@ -122,13 +124,13 @@ function App(): ReactNode {
       .then((user) => {
         if (isMounted && typeof user.is_recruiter === "boolean") {
           setIsRecruiter(user.is_recruiter);
-          localStorage.setItem("isRecruiter", String(user.is_recruiter));
+          authStorage.setItem("isRecruiter", String(user.is_recruiter));
         }
       })
       .catch((err) => {
         if (isMounted && err.message && err.message.toLowerCase().includes("token")) {
-          localStorage.removeItem(TOKEN_STORAGE_KEY);
-          localStorage.removeItem("isRecruiter");
+          authStorage.removeItem(TOKEN_STORAGE_KEY);
+          authStorage.removeItem("isRecruiter");
           setToken("");
           setIsRecruiter(false);
           navigateFromEffect("/login");
@@ -173,7 +175,7 @@ function App(): ReactNode {
   useEffect(() => {
     function handlePopState() {
       const nextPath = normalizePath(window.location.pathname);
-      const hasToken = Boolean(localStorage.getItem(TOKEN_STORAGE_KEY));
+      const hasToken = Boolean(authStorage.getItem(TOKEN_STORAGE_KEY));
       const path = hasToken
         ? isAllowedAppPath(nextPath) && nextPath !== "/login" && nextPath !== "/signup"
           ? nextPath
@@ -197,10 +199,10 @@ function App(): ReactNode {
 
   function handleLoggedIn(accessToken: string, recruiterFlag?: boolean): void {
     setToken(accessToken);
-    localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+    authStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
     if (typeof recruiterFlag === "boolean") {
       setIsRecruiter(recruiterFlag);
-      localStorage.setItem("isRecruiter", String(recruiterFlag));
+      authStorage.setItem("isRecruiter", String(recruiterFlag));
     }
     const target = intendedPathRef.current || "/dashboard";
     intendedPathRef.current = "/dashboard";
@@ -214,8 +216,8 @@ function App(): ReactNode {
         await logoutUser(token);
       }
     } finally {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-      localStorage.removeItem("isRecruiter");
+      authStorage.removeItem(TOKEN_STORAGE_KEY);
+      authStorage.removeItem("isRecruiter");
       setToken("");
       setIsRecruiter(false);
       setNotificationTarget(null);
@@ -355,8 +357,11 @@ function App(): ReactNode {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-md rounded-xl bg-white p-8 shadow-md">
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-4">
+      <div className="w-full max-w-md rounded-xl border bg-card p-8 text-card-foreground shadow-md">
+        <div className="mb-4 flex justify-end">
+          <AppearanceControl showLabel />
+        </div>
         {currentPath === "/signup" ? (
           <SignupForm
             onSignedUp={handleSignedUp}

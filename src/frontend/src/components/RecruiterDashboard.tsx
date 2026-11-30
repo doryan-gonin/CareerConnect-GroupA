@@ -471,34 +471,33 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                       </Badge>
                     </div>
 
-                    <p className="mt-1 text-xs text-gray-500">
-                      {job.company_name} · {job.location} ·{" "}
-                      <span className="text-gray-400">Job ID #{job.id}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {job.company_name} · {job.location} · Job ID #{job.id}
                     </p>
                     <JobDeadline value={job.deadline} active={job.is_active} className="mt-2" />
                   </div>
                 </div>
 
                 {/* Specifications Grid */}
-                <div className="my-4 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3.5 text-xs sm:grid-cols-4">
+                <div className="my-4 grid grid-cols-2 gap-3 rounded-lg bg-muted p-3.5 text-xs sm:grid-cols-4">
                   <div>
-                    <span className="text-gray-500">Category:</span>
-                    <p className="font-medium text-gray-900">{job.category || "—"}</p>
+                    <span className="text-muted-foreground">Category:</span>
+                    <p className="font-medium">{job.category || "—"}</p>
                   </div>
 
                   <div>
-                    <span className="text-gray-500">Job Type:</span>
-                    <p className="font-medium text-gray-900">{job.job_type || "—"}</p>
+                    <span className="text-muted-foreground">Job Type:</span>
+                    <p className="font-medium">{job.job_type || "—"}</p>
                   </div>
 
                   <div>
-                    <span className="text-gray-500">Schedule:</span>
-                    <p className="font-medium text-gray-900">{job.job_schedule || "—"}</p>
+                    <span className="text-muted-foreground">Schedule:</span>
+                    <p className="font-medium">{job.job_schedule || "—"}</p>
                   </div>
 
                   <div>
-                    <span className="text-gray-500">Work Hours:</span>
-                    <p className="font-medium text-gray-900">
+                    <span className="text-muted-foreground">Work Hours:</span>
+                    <p className="font-medium">
                       {job.min_hours_per_week != null || job.max_hours_per_week != null
                         ? `${job.min_hours_per_week ?? "N/A"} – ${job.max_hours_per_week ?? "N/A"} hrs/wk`
                         : "N/A"}
@@ -506,8 +505,8 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                   </div>
 
                   <div className="col-span-2 sm:col-span-4">
-                    <span className="text-gray-500">Salary Range:</span>
-                    <p className="font-medium text-gray-900">
+                    <span className="text-muted-foreground">Salary Range:</span>
+                    <p className="font-medium">
                       {job.salary_min != null || job.salary_max != null
                         ? `$${job.salary_min?.toLocaleString() ?? "N/A"} – $${job.salary_max?.toLocaleString() ?? "N/A"} CAD`
                         : "N/A"}
@@ -520,7 +519,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                   <button
                     type="button"
                     onClick={() => handleEditClick(job.id)}
-                    className="rounded-md bg-purple-600 px-3 py-1.5 text-xs sm:text-sm font-medium text-white transition hover:bg-purple-700"
+                    className="rounded-md bg-primary px-3 py-1.5 text-xs sm:text-sm font-medium text-primary-foreground transition hover:bg-primary-hover focus-visible:focus-ring"
                   >
                     {editingJobId === job.id ? "Cancel Editing" : "Edit Job"}
                   </button>
@@ -528,10 +527,10 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                   <button
                     type="button"
                     onClick={() => handleViewApplicants(job.id)}
-                    className={`rounded-md border px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+                    className={`rounded-md border px-3 py-1.5 text-xs sm:text-sm font-medium transition focus-visible:focus-ring ${
                       selectedJobId === job.id
-                        ? "border-purple-300 bg-purple-50 text-purple-700"
-                        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                        ? "border-selection-border bg-accent text-accent-foreground"
+                        : "border-input bg-control hover:bg-muted"
                     }`}
                   >
                     {selectedJobId === job.id ? "Hide Applicants" : "View Applicants"}
@@ -542,10 +541,10 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                     onClick={() =>
                       setExpandedDescJobId((prev) => (prev === job.id ? null : job.id))
                     }
-                    className={`rounded-md border px-3 py-1.5 text-xs sm:text-sm font-medium transition ${
+                    className={`rounded-md border px-3 py-1.5 text-xs sm:text-sm font-medium transition focus-visible:focus-ring ${
                       expandedDescJobId === job.id
-                        ? "border-purple-300 bg-purple-50 text-purple-700"
-                        : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                        ? "border-selection-border bg-accent text-accent-foreground"
+                        : "border-input bg-control hover:bg-muted"
                     }`}
                   >
                     {expandedDescJobId === job.id ? "Hide Description" : "View Description"}
@@ -556,7 +555,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                       type="button"
                       onClick={() => handleCloseJob(job)}
                       disabled={closingJobId !== null}
-                      className="rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs sm:text-sm font-medium text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                      className="rounded-md border border-destructive-border bg-destructive-surface px-3 py-1.5 text-xs sm:text-sm font-medium text-destructive transition hover:bg-destructive-hover focus-visible:focus-ring disabled:opacity-50"
                     >
                       {closingJobId === job.id ? "Closing…" : "Close Job"}
                     </button>
@@ -565,7 +564,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                       type="button"
                       onClick={() => handleReopenJob(job)}
                       disabled={closingJobId !== null}
-                      className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs sm:text-sm font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                      className="rounded-md border border-success-border bg-success-surface px-3 py-1.5 text-xs sm:text-sm font-medium text-success transition hover:bg-success-hover focus-visible:focus-ring disabled:opacity-50"
                     >
                       {closingJobId === job.id ? "Reopening…" : "Reopen Job"}
                     </button>
@@ -574,12 +573,14 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
                 {/* Expanded Job Description preview */}
                 {expandedDescJobId === job.id && (
-                  <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50/70 p-4">
-                    <div className="flex items-center justify-between border-b border-gray-200/80 pb-2 mb-3">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-gray-600">
+                  <div className="mt-4 rounded-lg border bg-muted p-4">
+                    <div className="flex items-center justify-between border-b pb-2 mb-3">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         Job Description
                       </span>
-                      <span className="text-[11px] text-gray-400">Formatted Markdown Preview</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        Formatted Markdown Preview
+                      </span>
                     </div>
                     <div className="max-h-72 overflow-y-auto">
                       <MarkdownView content={job.description} />
@@ -589,7 +590,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
                 {/* Edit Job form */}
                 {editingJobId === job.id && (
-                  <div className="mt-4 border-t border-gray-100 pt-3">
+                  <div className="mt-4 border-t pt-3">
                     <EditJobForm
                       key={job.id}
                       token={token}
@@ -602,12 +603,12 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
                 {/* Applicants section */}
                 {selectedJobId === job.id && (
-                  <div className="mt-5 border-t border-gray-100 pt-4">
+                  <div className="mt-5 border-t pt-4">
                     <div className="mb-3 flex items-center justify-between">
-                      <h4 className="text-sm font-semibold text-gray-900">
+                      <h4 className="text-sm font-semibold">
                         Applicants for {job.title}
                         {!applicantsLoading && applicants.length > 0 && (
-                          <span className="ml-2 rounded-full bg-purple-50 px-2 py-0.5 text-xs font-medium text-purple-700">
+                          <span className="ml-2 rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
                             {applicants.length}
                           </span>
                         )}
@@ -615,7 +616,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                     </div>
 
                     {applicantsLoading && (
-                      <div className="py-4 text-center text-xs text-gray-500">
+                      <div className="py-4 text-center text-xs text-muted-foreground">
                         Loading applicants…
                       </div>
                     )}
@@ -623,49 +624,49 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                     {applicantsError && (
                       <p
                         role="alert"
-                        className="mb-3 rounded-md bg-red-50 p-2.5 text-xs text-red-700"
+                        className="mb-3 rounded-md bg-destructive-surface p-2.5 text-xs text-destructive"
                       >
                         {applicantsError}
                       </p>
                     )}
 
                     {!applicantsLoading && !applicantsError && applicants.length === 0 && (
-                      <p className="rounded-md bg-gray-50 p-3 text-xs text-gray-500">
+                      <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
                         No applicants yet.
                       </p>
                     )}
 
                     {!applicantsLoading && !applicantsError && applicants.length > 0 && (
-                      <div className="max-h-80 overflow-y-auto divide-y divide-gray-100 rounded-md border border-gray-200 bg-white">
+                      <div className="max-h-80 overflow-y-auto divide-y divide-border rounded-md border bg-card text-card-foreground">
                         {applicants.map((application) => (
                           <div
                             key={application.id}
                             data-application-id={application.id}
-                            className="p-3 transition hover:bg-gray-50/70"
+                            className="p-3 transition hover:bg-muted/70"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                               {/* Left: Applicant details */}
                               <div className="flex min-w-0 items-center gap-2">
                                 <ApplicationStatusBadge status={application.status} />
-                                <span className="truncate text-sm font-medium text-gray-900">
+                                <span className="truncate text-sm font-medium">
                                   {application.applicant_name ||
                                     `Applicant #${application.applicant_id}`}
                                 </span>
                                 {application.applicant_email && (
                                   <span
-                                    className="hidden text-xs text-gray-500 sm:inline truncate max-w-[200px]"
+                                    className="hidden text-xs text-muted-foreground sm:inline truncate max-w-[200px]"
                                     title={application.applicant_email}
                                   >
                                     · {application.applicant_email}
                                   </span>
                                 )}
-                                <span className="text-xs text-gray-400">
+                                <span className="text-xs text-muted-foreground">
                                   · {new Date(application.applied_at).toLocaleDateString()}
                                 </span>
                               </div>
 
                               {/* Right: Actions & Status */}
-                              <div className="flex items-center gap-2 shrink-0">
+                              <div className="flex min-w-0 flex-wrap items-center gap-2">
                                 {/* Scoped status feedback notice */}
                                 {statusFeedback[application.id] && (
                                   <span
@@ -676,8 +677,8 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                     }
                                     className={`rounded px-2 py-0.5 text-xs font-medium ${
                                       statusFeedback[application.id].type === "error"
-                                        ? "bg-red-50 text-red-700"
-                                        : "bg-green-50 text-green-700"
+                                        ? "bg-destructive-surface text-destructive"
+                                        : "bg-success-surface text-success"
                                     }`}
                                   >
                                     {statusFeedback[application.id].type === "success" ? (
@@ -716,7 +717,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                     }
                                   }}
                                   disabled={updatingApplicationId === application.id}
-                                  className="h-8 rounded-lg border border-input bg-transparent px-2.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+                                  className="h-8 rounded-lg border border-input bg-control px-2.5 text-xs focus-visible:focus-ring disabled:opacity-50"
                                 >
                                   <option value="Applied">Applied</option>
                                   <option value="Under Review">Under Review</option>
@@ -729,7 +730,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                   <button
                                     type="button"
                                     onClick={() => handleOpenResumeModal(job.id, application)}
-                                    className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 transition hover:bg-gray-50 hover:text-purple-600"
+                                    className="rounded-md border border-input bg-control px-2.5 py-1 text-xs font-medium transition hover:bg-accent hover:text-accent-foreground focus-visible:focus-ring"
                                   >
                                     View Resume
                                   </button>
@@ -739,10 +740,10 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
                                   <button
                                     type="button"
                                     onClick={() => toggleCoverLetter(application.id)}
-                                    className={`rounded-md border px-2 py-1 text-xs font-medium transition ${
+                                    className={`rounded-md border px-2 py-1 text-xs font-medium transition focus-visible:focus-ring ${
                                       expandedCoverLetterId === application.id
-                                        ? "border-purple-300 bg-purple-50 text-purple-700"
-                                        : "border-gray-200 bg-gray-50 text-gray-600 hover:bg-gray-100"
+                                        ? "border-selection-border bg-accent text-accent-foreground"
+                                        : "border-input bg-control hover:bg-muted"
                                     }`}
                                   >
                                     {expandedCoverLetterId === application.id
@@ -755,9 +756,9 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
                             {/* Expanded Cover Letter */}
                             {expandedCoverLetterId === application.id && (
-                              <div className="mt-2.5 rounded-md border border-gray-200 bg-gray-50 p-3 text-xs">
-                                <p className="font-semibold text-gray-700 mb-1">Cover Letter:</p>
-                                <p className="whitespace-pre-wrap text-gray-600">
+                              <div className="mt-2.5 rounded-md border bg-muted p-3 text-xs">
+                                <p className="mb-1 font-semibold">Cover Letter:</p>
+                                <p className="whitespace-pre-wrap text-muted-foreground">
                                   {application.cover_letter}
                                 </p>
                               </div>

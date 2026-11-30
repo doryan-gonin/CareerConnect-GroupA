@@ -2,6 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Apply the saved appearance before the stylesheet and app can paint. -->
+    <script>
+      (() => {
+        let saved;
+        try {
+          saved = JSON.parse(localStorage.getItem("careerconnect.appearance.v1") ?? "null");
+        } catch {
+          // Storage may be blocked or the preference may have been corrupted.
+        }
+        // Retired or unknown palettes use the new default without resetting the mode.
+        const palette = ["juniper", "graphite", "brass"].includes(saved?.palette)
+          ? saved.palette
+          : "juniper";
+        const mode = ["light", "dark", "system"].includes(saved?.mode) ? saved.mode : "system";
+        const root = document.documentElement;
+        root.dataset.palette = palette;
+        root.dataset.appearanceMode = mode;
+        root.classList.toggle(
+          "dark",
+          mode === "dark" ||
+            (mode === "system" && matchMedia("(prefers-color-scheme: dark)").matches),
+        );
+      })();
+    </script>
+    <link rel="stylesheet" href="/src/index.css" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>CareerConnect Beta</title>

@@ -29,8 +29,8 @@ export default function JobListCard({
     <li
       data-testid="job-card"
       className={cn(
-        "group relative grid min-w-0 gap-2 rounded-xl border bg-card px-4 py-3.5 text-card-foreground transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-purple-700 hover:border-purple-400",
-        isSelected && "border-purple-600 bg-purple-50/70",
+        "group relative grid min-w-0 gap-2 rounded-xl border bg-card px-4 py-3.5 text-card-foreground transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring hover:border-selection-border",
+        isSelected && "border-selection-border bg-secondary",
         !isRecruiter && "pr-16",
       )}
     >
@@ -40,7 +40,7 @@ export default function JobListCard({
             type="button"
             aria-pressed={isSelected}
             onClick={(event) => onSelect(job, event.currentTarget)}
-            className="cursor-pointer text-left after:absolute after:inset-0 after:rounded-xl focus-visible:underline focus-visible:underline-offset-3 group-hover:text-purple-800"
+            className="cursor-pointer text-left after:absolute after:inset-0 after:rounded-xl focus-visible:underline focus-visible:underline-offset-3 group-hover:text-primary"
           >
             {job.title}
           </button>

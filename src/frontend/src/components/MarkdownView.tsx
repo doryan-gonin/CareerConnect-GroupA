@@ -18,7 +18,7 @@ function parseInline(text: string): ReactNode {
       return (
         <code
           key={index}
-          className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-purple-700"
+          className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground"
         >
           {part.slice(1, -1)}
         </code>
@@ -28,7 +28,7 @@ function parseInline(text: string): ReactNode {
     // Bold: **text**
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={index} className="font-semibold text-gray-900">
+        <strong key={index} className="font-semibold">
           {parseInline(part.slice(2, -2))}
         </strong>
       );
@@ -37,7 +37,7 @@ function parseInline(text: string): ReactNode {
     // Italic: *text*
     if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
       return (
-        <em key={index} className="italic text-gray-800">
+        <em key={index} className="italic">
           {parseInline(part.slice(1, -1))}
         </em>
       );
@@ -56,7 +56,7 @@ function parseInline(text: string): ReactNode {
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-purple-600 underline hover:text-purple-800"
+            className="font-medium text-primary underline hover:text-primary-hover"
           >
             {label}
           </a>
@@ -98,9 +98,7 @@ export default function MarkdownView({
         }
       >
         {currentList.items.map((item, idx) => (
-          <li key={idx} className="text-gray-700">
-            {parseInline(item)}
-          </li>
+          <li key={idx}>{parseInline(item)}</li>
         ))}
       </ListTag>,
     );
@@ -121,7 +119,7 @@ export default function MarkdownView({
     if (trimmed.startsWith("### ")) {
       flushList();
       elements.push(
-        <h4 key={`h4-${elements.length}`} className="mt-3 mb-1 text-sm font-semibold text-gray-900">
+        <h4 key={`h4-${elements.length}`} className="mt-3 mb-1 text-sm font-semibold">
           {parseInline(trimmed.slice(4))}
         </h4>,
       );
@@ -130,10 +128,7 @@ export default function MarkdownView({
     if (trimmed.startsWith("## ")) {
       flushList();
       elements.push(
-        <h3
-          key={`h3-${elements.length}`}
-          className="mt-4 mb-1.5 text-base font-semibold text-gray-900"
-        >
+        <h3 key={`h3-${elements.length}`} className="mt-4 mb-1.5 text-base font-semibold">
           {parseInline(trimmed.slice(3))}
         </h3>,
       );
@@ -142,7 +137,7 @@ export default function MarkdownView({
     if (trimmed.startsWith("# ")) {
       flushList();
       elements.push(
-        <h2 key={`h2-${elements.length}`} className="mt-5 mb-2 text-lg font-bold text-gray-900">
+        <h2 key={`h2-${elements.length}`} className="mt-5 mb-2 text-lg font-bold">
           {parseInline(trimmed.slice(2))}
         </h2>,
       );
@@ -177,7 +172,7 @@ export default function MarkdownView({
       elements.push(
         <blockquote
           key={`quote-${elements.length}`}
-          className="border-l-3 border-purple-300 pl-3 italic text-gray-600 my-2"
+          className="border-l-3 border-selection-border pl-3 italic text-muted-foreground my-2"
         >
           {parseInline(trimmed.slice(2))}
         </blockquote>,
@@ -188,7 +183,7 @@ export default function MarkdownView({
     // Regular paragraph line
     flushList();
     elements.push(
-      <p key={`p-${elements.length}`} className="my-1.5 text-gray-700 leading-relaxed">
+      <p key={`p-${elements.length}`} className="my-1.5 leading-relaxed">
         {parseInline(line)}
       </p>,
     );

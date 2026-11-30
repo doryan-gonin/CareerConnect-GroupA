@@ -1,0 +1,242 @@
+@theme inline {
+  --color-info: var(--info);
+  --color-info-surface: var(--info-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-interview: var(--interview);
+  --color-interview-surface: var(--interview-surface);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-success-border: var(--success-border);
+  --color-success-hover: var(--success-hover);
+}
+
+/* Status and elevation are shared across palettes. A user's choice must not change a status color. */
+:root {
+  color-scheme: light;
+  --info: #104d85;
+  --info-surface: #e5f1fd;
+  --warning: #785200;
+  --warning-surface: #fff1c7;
+  --interview: #644190;
+  --interview-surface: #f1e8ff;
+  --success: #21643b;
+  --success-surface: #e4f5e9;
+  --success-border: #4c8c60;
+  --success-hover: #d2eddc;
+  --destructive: #a32c48;
+  --destructive-surface: #fff0f3;
+  --destructive-hover: #f9dce5;
+  --destructive-border: #ad6375;
+  --scrim: rgb(17 22 23 / 48%);
+  --flyout-shadow: 0 8px 20px -6px rgb(17 22 23 / 23%), 0 2px 4px rgb(17 22 23 / 8%);
+  --modal-shadow: 0 24px 64px -20px rgb(17 22 23 / 45%), 0 6px 16px rgb(17 22 23 / 15%);
+  --chart-1: var(--primary);
+  --chart-2: var(--info);
+  --chart-3: var(--warning);
+  --chart-4: var(--interview);
+  --chart-5: var(--destructive);
+}
+
+:root.dark {
+  color-scheme: dark;
+  --info: #aad5ff;
+  --info-surface: #213951;
+  --warning: #ffda81;
+  --warning-surface: #463613;
+  --interview: #dec3ff;
+  --interview-surface: #3e2b59;
+  --success: #a6e5b8;
+  --success-surface: #1e3d2b;
+  --success-border: #6ea581;
+  --success-hover: #284b36;
+  --destructive: #ffa6bb;
+  --destructive-surface: #432632;
+  --destructive-hover: #573040;
+  --destructive-border: #b97889;
+  --scrim: rgb(5 8 9 / 70%);
+  --flyout-shadow: 0 8px 20px -6px rgb(0 0 0 / 58%), 0 2px 4px rgb(0 0 0 / 24%);
+  --modal-shadow: 0 24px 64px -20px rgb(0 0 0 / 70%), 0 6px 16px rgb(0 0 0 / 36%);
+}
+
+/* Radix Colors roles: quieter neutrals for large surfaces; deeper action ink and stronger
+ * control edges than a stock scale. Light and dark are composed separately for contrast.
+ * https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale
+ */
+
+/* Juniper: sage neutrals and blue-green ink. Also the CSS default before any preference. */
+html:root:is([data-palette="juniper"], :not([data-palette])) {
+  --background: #eef1f0;
+  --foreground: #1a211e;
+  --card: #fbfdfc;
+  --popover: #fff;
+  --primary: #16534c;
+  --primary-foreground: #fbfdfc;
+  --primary-hover: #0d3d38;
+  --secondary: #ddece7;
+  --secondary-foreground: #164740;
+  --muted: #e6e9e8;
+  --muted-foreground: #495852;
+  --accent: #cce4dc;
+  --accent-foreground: #123e37;
+  --selection-border: #50766b;
+  --border: #cbcfcd;
+  --input: #63766e;
+  --control: #fff;
+  --control-hover: #356256;
+  --disabled: #e6e9e8;
+  --disabled-foreground: #57645e;
+  --ring: #1b6257;
+  --loading: #d7dad9;
+}
+
+html:root:is([data-palette="juniper"], :not([data-palette])).dark {
+  --background: #141a18;
+  --foreground: #edf3f0;
+  --card: #1c2421;
+  --popover: #26302c;
+  --primary: #a1d2c0;
+  --primary-foreground: #163a30;
+  --primary-hover: #bfdfd1;
+  --secondary: #273e37;
+  --secondary-foreground: #c5e8db;
+  --muted: #242e2a;
+  --muted-foreground: #b5c3bc;
+  --accent: #304a41;
+  --accent-foreground: #dcf4e9;
+  --selection-border: #7ead9b;
+  --border: #43534c;
+  --input: #8a9e94;
+  --control: #1c2421;
+  --control-hover: #b2c4ba;
+  --disabled: #2a3530;
+  --disabled-foreground: #acbcb3;
+  --ring: #a8e0cc;
+  --loading: #35453e;
+}
+
+/* Graphite: slate surfaces, a low-chroma navy accent, and steel-blue dark controls. */
+:root[data-palette="graphite"] {
+  --background: #edf0f3;
+  --foreground: #1c2024;
+  --card: #fcfcfd;
+  --popover: #fff;
+  --primary: #344c6d;
+  --primary-foreground: #fcfcfd;
+  --primary-hover: #253950;
+  --secondary: #e0e7ef;
+  --secondary-foreground: #2a405b;
+  --muted: #e5e9ed;
+  --muted-foreground: #495867;
+  --accent: #d3dfea;
+  --accent-foreground: #233852;
+  --selection-border: #556f8b;
+  --border: #c9d2dc;
+  --input: #66798b;
+  --control: #fff;
+  --control-hover: #425b78;
+  --disabled: #e7eaee;
+  --disabled-foreground: #566473;
+  --ring: #455f85;
+  --loading: #d9dfe7;
+}
+
+:root[data-palette="graphite"].dark {
+  --background: #171b21;
+  --foreground: #edf1f6;
+  --card: #20262e;
+  --popover: #2b333e;
+  --primary: #b2c7e5;
+  --primary-foreground: #21334b;
+  --primary-hover: #cbdaf0;
+  --secondary: #2d3d50;
+  --secondary-foreground: #d8e5f6;
+  --muted: #28313b;
+  --muted-foreground: #b7c4d0;
+  --accent: #354963;
+  --accent-foreground: #e6effc;
+  --selection-border: #8ea7c6;
+  --border: #435163;
+  --input: #8e9fb1;
+  --control: #20262e;
+  --control-hover: #b9c7d6;
+  --disabled: #2c3540;
+  --disabled-foreground: #aebdc9;
+  --ring: #bfd4f1;
+  --loading: #364555;
+}
+
+/* Brass: sand and warm paper, with a muted ochre accent rather than red or orange. */
+:root[data-palette="brass"] {
+  --background: #f1eee5;
+  --foreground: #26231b;
+  --card: #fdfbf6;
+  --popover: #fffdf8;
+  --primary: #695329;
+  --primary-foreground: #fffdf8;
+  --primary-hover: #503f20;
+  --secondary: #ece3cd;
+  --secondary-foreground: #513f21;
+  --muted: #e9e5dc;
+  --muted-foreground: #5c5545;
+  --accent: #e8d8b2;
+  --accent-foreground: #473719;
+  --selection-border: #846e43;
+  --border: #d5cdbc;
+  --input: #7c715b;
+  --control: #fffdf8;
+  --control-hover: #6a5937;
+  --disabled: #eae6dc;
+  --disabled-foreground: #625a48;
+  --ring: #775c2e;
+  --loading: #ded6c4;
+}
+
+:root[data-palette="brass"].dark {
+  --background: #1b1914;
+  --foreground: #f4efe4;
+  --card: #25221a;
+  --popover: #322e23;
+  --primary: #d7c18b;
+  --primary-foreground: #352a15;
+  --primary-hover: #e7d3a4;
+  --secondary: #413721;
+  --secondary-foreground: #efe0b8;
+  --muted: #302c23;
+  --muted-foreground: #c7bfac;
+  --accent: #4c4028;
+  --accent-foreground: #f8ebc5;
+  --selection-border: #b09c69;
+  --border: #514937;
+  --input: #a19479;
+  --control: #25221a;
+  --control-hover: #c7b691;
+  --disabled: #343026;
+  --disabled-foreground: #beb49e;
+  --ring: #e3cc96;
+  --loading: #474031;
+}
+
+/* Preview each palette's action color without applying it to the rest of the dialog. */
+.appearance-swatch {
+  flex: none;
+  border: 1px solid var(--input);
+  border-radius: 50%;
+}
+
+.appearance-swatch[data-swatch="juniper"] {
+  background: light-dark(#16534c, #a1d2c0);
+}
+
+.appearance-swatch[data-swatch="graphite"] {
+  background: light-dark(#344c6d, #b2c7e5);
+}
+
+.appearance-swatch[data-swatch="brass"] {
+  background: light-dark(#695329, #d7c18b);
+}
+
+/* Paint the canvas even while the application body is empty. */
+html {
+  background-color: var(--background);
+}

@@ -12,7 +12,7 @@ function PasswordRequirements({ password }: PasswordRequirementsProps) {
         const met = rule.test(password);
         const StatusIcon = met ? Check : Circle;
         return (
-          <li key={rule.label} className={met ? "text-green-600" : "text-gray-500"}>
+          <li key={rule.label} className={met ? "text-success" : "text-muted-foreground"}>
             <StatusIcon
               aria-hidden="true"
               className="mr-1 inline-block size-3.5 align-text-bottom"

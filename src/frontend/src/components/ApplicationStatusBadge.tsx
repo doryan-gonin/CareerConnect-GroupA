@@ -1,11 +1,11 @@
 import { isApplicationStatus, type ApplicationStatus } from "../api/types";
 
 const STATUS_STYLES: Record<ApplicationStatus, string> = {
-  Applied: "bg-blue-100 text-blue-800",
-  "Under Review": "bg-yellow-100 text-yellow-800",
-  Interview: "bg-purple-100 text-purple-800",
-  Offered: "bg-green-100 text-green-800",
-  Rejected: "bg-red-100 text-red-800",
+  Applied: "bg-info-surface text-info",
+  "Under Review": "bg-warning-surface text-warning",
+  Interview: "bg-interview-surface text-interview",
+  Offered: "bg-success-surface text-success",
+  Rejected: "bg-destructive-surface text-destructive",
 };
 
 interface ApplicationStatusBadgeProps {
@@ -13,7 +13,9 @@ interface ApplicationStatusBadgeProps {
 }
 
 function ApplicationStatusBadge({ status }: ApplicationStatusBadgeProps) {
-  const styles = isApplicationStatus(status) ? STATUS_STYLES[status] : "bg-gray-100 text-gray-800";
+  const styles = isApplicationStatus(status)
+    ? STATUS_STYLES[status]
+    : "bg-muted text-muted-foreground";
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${styles}`}

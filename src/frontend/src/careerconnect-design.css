@@ -7,26 +7,6 @@ html:root {
   --radius: 0.625rem;
 }
 
-:root:not([data-palette]),
-:root[data-palette="plum"] {
-  --primary: #5e23b5;
-  --primary-hover: #4c178f;
-  --secondary: #eee5fa;
-  --accent: #e9dcfa;
-  --ring: #6830b7;
-  --loading: #e4d9ef;
-}
-
-:root.dark:not([data-palette]),
-:root.dark[data-palette="plum"] {
-  --primary: #dbb9ff;
-  --primary-hover: #ead1ff;
-  --secondary: #402958;
-  --accent: #4c3464;
-  --ring: #dfb8ff;
-  --loading: #493757;
-}
-
 :where(
   [data-slot="card-title"],
   [data-slot="dialog-title"],
