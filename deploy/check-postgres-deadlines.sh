@@ -49,6 +49,14 @@ owner_psql -c 'SET ROLE careerconnect_schema_owner; DROP INDEX public.ix_job_dea
 
 owner_psql <"$dir/migrations/001-job-deadlines.sql"
 owner_psql <"$dir/migrations/001-job-deadlines.sql"
+if validate_schema >"$sandbox/missing-recruiter-cols.log" 2>&1; then exit 1; fi
+grep -qF 'PostgreSQL schema is missing profile.company_name' "$sandbox/missing-recruiter-cols.log"
+if compose exec -T db bash -c 'PGPASSWORD="$CAREERCONNECT_DB_PASSWORD" psql -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -U careerconnect -d careerconnect' \
+  <"$dir/migrations/002-recruiter-profile-and-attribution.sql" >"$sandbox/runtime-ddl-002.log" 2>&1; then exit 1; fi
+grep -qF 'permission denied to set role' "$sandbox/runtime-ddl-002.log"
+
+owner_psql <"$dir/migrations/002-recruiter-profile-and-attribution.sql"
+owner_psql <"$dir/migrations/002-recruiter-profile-and-attribution.sql"
 validate_schema
 # The runtime preflight must also reject a same-name but incorrect index.
 owner_psql -c 'SET ROLE careerconnect_schema_owner; DROP INDEX public.ix_job_deadline; CREATE INDEX ix_job_deadline ON public.job (title)'
@@ -56,6 +64,11 @@ if validate_schema >"$sandbox/index-drift.log" 2>&1; then exit 1; fi
 grep -qF 'PostgreSQL index mismatch for job.deadline' "$sandbox/index-drift.log"
 owner_psql -c 'SET ROLE careerconnect_schema_owner; DROP INDEX public.ix_job_deadline'
 owner_psql <"$dir/migrations/001-job-deadlines.sql"
+owner_psql -c 'SET ROLE careerconnect_schema_owner; DROP INDEX public.ix_application_updated_by_id; CREATE INDEX ix_application_updated_by_id ON public.application (job_id)'
+if validate_schema >"$sandbox/index-drift-002.log" 2>&1; then exit 1; fi
+grep -qF 'PostgreSQL index mismatch for application.updated_by_id' "$sandbox/index-drift-002.log"
+owner_psql -c 'SET ROLE careerconnect_schema_owner; DROP INDEX public.ix_application_updated_by_id'
+owner_psql <"$dir/migrations/002-recruiter-profile-and-attribution.sql"
 validate_schema
 
 # The old image can still deserialize its rows after the additive migration.
