@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { API, closeJob, createApplication, createJob, createUser, json, login } from "./helpers";
 
-for (const [flow, width] of [
-  ["withdraw", 320],
-  ["close", 390],
-  ["reopen", 390],
+for (const [flow, width, fromAnalytics] of [
+  ["withdraw", 320, false],
+  ["withdraw", 390, true],
+  ["close", 390, false],
+  ["reopen", 390, false],
 ]) {
-  test.describe(`${flow} confirmation`, () => {
+  test.describe(`${flow} confirmation${fromAnalytics ? " from Analytics" : ""}`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
 
     test("cancels safely, prevents duplicate requests, and can retry after failure", async ({
@@ -73,6 +74,10 @@ for (const [flow, width] of [
       }
 
       await login(page, withdrawing ? candidate : recruiter);
+      if (fromAnalytics) {
+        await page.getByRole("button", { name: "View analytics", exact: true }).click();
+        await expect(page.getByRole("heading", { name: "Analytics", exact: true })).toBeVisible();
+      }
       const jobCard = page.locator("article").filter({ hasText: title });
       const trigger = (withdrawing ? page : jobCard).getByRole("button", {
         name: label,
