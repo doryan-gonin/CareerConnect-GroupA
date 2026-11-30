@@ -157,6 +157,67 @@
 * **Reflection**: Searching across `e2e/` specs whenever UI labels change prevents silent Playwright selector regressions in CI.
 * **Responsible Person**: Thomas Martel
 
+### Entry 9: Recruiter Profile, Attribution, Applicant Details & Dashboard Ordering Plan + DB Schema
+* **Task ID / Title**: Recruiter Profile, Attribution, Applicant Details & Dashboard Ordering Plan + DB Schema
+* **Purpose of AI Use**: Requirements analysis, architecture planning, data modeling, and SQLite/PostgreSQL migration alignment.
+* **Chat Link or Prompt/Response**: Local AI Assistant session (Conversation ID: `06bc96f9-2516-4fc4-bda7-64a0b1076019`). Reference: Appendix 9.
+* **AI-Suggested Content**: 
+  - Audited existing backend models, routers, and frontend components (`ProfileSection.jsx`, `ApplicationsSection.jsx`, `RecruiterDashboard.jsx`, `JobDetailPage.jsx`, `ApplicationForm.jsx`) to produce a unified implementation plan covering all four user stories.
+  - Identified two existing codebase gaps during planning: `GET /api/jobs/{job_id}/applications` omitted snapshotted `links`, `education`, and `experience`, and `JobDetailPage.jsx` / `api/jobs.js` dropped per-application edits from `ApplicationForm.jsx` during submission.
+  - Updated `src/backend/models.py` with `Profile` recruiter fields (`company_name`, `job_title`, `location`, `bio`), `Application.updated_by_id` (disambiguating `Application.applicant` and `Application.updated_by` foreign keys to `user.id`), and schemas (`RecruiterProfileResponse`, `RecruiterJobResponse`, `JobApplicantResponse`), plus SQLite migrations in `src/backend/database.py`.
+* **Validation**: 
+  - Reviewed and approved the plan before execution.
+  - Verified PostgreSQL DDL generation via `PYTHONPATH=src uv run python deploy/postgres_schema.py emit`.
+  - Committed on new branch `feat/recruiter-profile-and-applicant-ux` as `b3ffe97`.
+* **Decision**: Accepted.
+* **Reflection**: Explicitly configuring `foreign_keys` on SQLModel `Relationship` definitions prevented `AmbiguousForeignKeysError` when adding a second foreign key from `application` to `user`.
+* **Responsible Person**: Thomas Martel
+
+### Entry 10: Backend Recruiter Profile Endpoint, Status Attribution & Dashboard Ordering
+* **Task ID / Title**: Backend Recruiter Profile Endpoint, Status Attribution & Dashboard Ordering
+* **Purpose of AI Use**: Backend API development, notification messaging, query aggregation, and pytest testing.
+* **Chat Link or Prompt/Response**: Local AI Assistant session (Conversation ID: `06bc96f9-2516-4fc4-bda7-64a0b1076019`). Reference: Appendix 10.
+* **AI-Suggested Content**: 
+  - Extended `PUT /api/profiles/me` and added `GET /api/profiles/recruiters/{recruiter_id}` plus batch `get_recruiter_attribution_map` in `src/backend/routers/profiles.py`.
+  - Updated `src/backend/routers/applications.py` and `notify_status_change` in `src/backend/services/notification_service.py` to record `updated_by_id`, expose `updated_by_name`/`updated_by_company`/`updated_by_title`, and include the updating recruiter's name in status/interview notifications.
+  - Updated `src/backend/routers/jobs.py` so `GET /api/jobs/{job_id}/applications` returns full `links`, `languages`, `education`, and `experience`, and `GET /api/jobs/mine` aggregates `application_count` and `latest_application_at` while ordering postings by most recent application descending (`NULLS LAST`, then `posted_at` desc).
+  - Added tests across `tests/test_profile.py`, `tests/test_applications.py`, `tests/test_notifications.py`, and `tests/test_recruiter_jobs.py` (including legacy SQLite migration verification).
+* **Validation**: 
+  - Executed `uv run pytest tests/ -v`, confirming all `173/173` backend tests pass.
+  - Committed as `b5fcac4`, `3c0322c`, and `d1d9f0d`.
+* **Decision**: Accepted.
+* **Reflection**: Batching recruiter profile lookups via `get_recruiter_attribution_map` prevented N+1 queries on `/api/applications/me` and `/api/jobs/{id}/applications` while keeping fallback to email when a recruiter has not filled in their name.
+* **Responsible Person**: Thomas Martel
+
+### Entry 11: Frontend Recruiter Profile Tab, Status Attribution, Applicant Detail Modal & Dashboard Ordering
+* **Task ID / Title**: Frontend Recruiter Profile Tab, Status Attribution, Applicant Detail Modal & Dashboard Ordering
+* **Purpose of AI Use**: Frontend React UI development, modal components, and API client bug fixes.
+* **Chat Link or Prompt/Response**: Local AI Assistant session (Conversation ID: `06bc96f9-2516-4fc4-bda7-64a0b1076019`). Reference: Appendix 11.
+* **AI-Suggested Content**: 
+  - Added recruiter profile editing/viewing fields (`Company`, `Job Title`, `Location`, `About / Bio`) to `ProfileSection.jsx`, company prefill to `CreateJobForm.jsx`, and `RecruiterProfileModal.jsx` (linked from `JobDetailPage.jsx` and clickable status attribution in `ApplicationsSection.jsx`).
+  - Fixed `applyToJob` in `src/frontend/src/api/jobs.js` and `JobDetailPage.jsx` so customized `links`, `languages`, `education`, and `experience` from `ApplicationForm.jsx` are sent on submission.
+  - Created `ApplicantDetailModal.jsx` and updated `RecruiterDashboard.jsx` with the `My Profile` tab, `View Details` action per applicant, applicant counts/latest timestamps per posting, and the `Most Recent Applications` / `Newest Postings` sort selector.
+* **Validation**: 
+  - Ran `npm --prefix src/frontend run lint` (`0` errors) and `npm --prefix src/frontend run build` (`vite build` succeeded in 307ms).
+  - Committed as `b280f33`, `3bcd072`, and `d1bf52d`.
+* **Decision**: Accepted.
+* **Reflection**: Putting recruiter profile management in a `My Profile` tab inside `RecruiterDashboard.jsx` (keeping `My Job Postings` as the default view) preserved existing recruiter navigation and E2E test selectors.
+* **Responsible Person**: Thomas Martel
+
+### Entry 12: Playwright E2E Specs & Manual Testing Checklist
+* **Task ID / Title**: Playwright E2E Specs & Manual Testing Checklist
+* **Purpose of AI Use**: End-to-end test authoring and manual QA documentation.
+* **Chat Link or Prompt/Response**: Local AI Assistant session (Conversation ID: `06bc96f9-2516-4fc4-bda7-64a0b1076019`). Reference: Appendix 12.
+* **AI-Suggested Content**: 
+  - Created `src/frontend/e2e/recruiter-stories.spec.js` covering recruiter profile editing/public viewing, candidate status attribution + modal lookup, detailed applicant modal inspection, and recruiter dashboard ordering by most recent applications.
+  - Generated a step-by-step manual testing checklist covering all four user stories, authorization checks, and legacy SQLite migration behavior.
+* **Validation**: 
+  - Verified syntax/linting via `npm --prefix src/frontend run lint` (`0` errors). Noted that `npm --prefix src/frontend run test:e2e` could not be executed in the local environment because `playwright` was not installed in `src/frontend/node_modules/.bin`.
+  - Committed as `de82927`.
+* **Decision**: Accepted.
+* **Reflection**: Explicitly tracking which automated checks ran locally (`pytest`, `vite build`, `oxlint`, `postgres_schema emit`) versus which require CI or `npm ci` (`playwright test`) keeps verification reporting accurate.
+* **Responsible Person**: Thomas Martel
+
 ---
 
 ## Appendix: Extended Prompts & Responses (Optional)
@@ -209,3 +270,27 @@
 * **Key Queries**:
   1. Updating `Closed` badges to red in `SavedJobsSection.jsx` and `RecruiterDashboard.jsx`.
   2. Renaming `"Interview Prep"` to `"AI Interview Prep"` in `Navbar.jsx` and updating E2E selectors.
+
+### Appendix 9: Context for Entry 9
+* **Context**: Planning and database schema design for the four recruiter/applicant user stories.
+* **Key Queries**:
+  1. Auditing `Profile`, `Application`, `Job`, `RecruiterDashboard.jsx`, and `ApplicationForm.jsx` to produce `implementation_plan.md`.
+  2. Adding `Profile` recruiter fields (`company_name`, `job_title`, `location`, `bio`), `Application.updated_by_id`, response schemas, and SQLite/PostgreSQL migrations on `feat/recruiter-profile-and-applicant-ux`.
+
+### Appendix 10: Context for Entry 10
+* **Context**: Backend endpoints, notification attribution, dashboard sorting, and pytest verification.
+* **Key Queries**:
+  1. Implementing `GET /api/profiles/recruiters/{recruiter_id}`, `updated_by_*` fields on `/api/applications/*`, and recruiter name attribution in `notify_status_change`.
+  2. Exposing full applicant snapshots on `GET /api/jobs/{job_id}/applications`, ordering `GET /api/jobs/mine` by `MAX(Application.applied_at) DESC NULLS LAST`, and verifying `173/173` `pytest` passes.
+
+### Appendix 11: Context for Entry 11
+* **Context**: Frontend React components and API integration for the four user stories.
+* **Key Queries**:
+  1. Adding recruiter profile editing/viewing (`ProfileSection.jsx`, `RecruiterProfileModal.jsx`), company prefill (`CreateJobForm.jsx`), and status attribution links (`ApplicationsSection.jsx`).
+  2. Fixing `applyToJob` snapshot forwarding (`JobDetailPage.jsx`, `api/jobs.js`) and adding `ApplicantDetailModal.jsx` and recent-application posting ordering in `RecruiterDashboard.jsx`.
+
+### Appendix 12: Context for Entry 12
+* **Context**: Playwright E2E authoring, manual test checklist, and committing work in small logical commits.
+* **Key Queries**:
+  1. Writing `src/frontend/e2e/recruiter-stories.spec.js` and compiling manual test scenarios across all four stories.
+  2. Splitting changes into 8 atomic commits on `feat/recruiter-profile-and-applicant-ux`.
