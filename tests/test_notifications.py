@@ -234,3 +234,25 @@ class TestNotificationManagement:
         # Verify it was removed
         remaining = client.get("/api/notifications", headers=applicant_headers).json()["notifications"]
         assert len(remaining) == 0
+
+    def test_status_notification_names_updating_recruiter(self, client, candidate_application, login_headers):
+        recruiter_headers = login_headers(candidate_application["recruiter"])
+        applicant_headers = login_headers(candidate_application["applicant"])
+        app_id = candidate_application["application_id"]
+
+        client.put(
+            "/api/profiles/me",
+            json={"first_name": "Jordan", "last_name": "Lee"},
+            headers=recruiter_headers,
+        )
+
+        res = client.patch(
+            f"/api/applications/{app_id}/status",
+            json={"status": "Interview"},
+            headers=recruiter_headers,
+        )
+        assert res.status_code == 200
+
+        notifs = client.get("/api/notifications", headers=applicant_headers).json()["notifications"]
+        assert len(notifs) == 1
+        assert "by Jordan Lee" in notifs[0]["message"]
