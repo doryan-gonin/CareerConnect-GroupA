@@ -168,6 +168,46 @@ test("keyboard picker keeps palette and mode independent and follows the OS only
   await expectAppearance(page, "brass", "system", "light");
 });
 
+for (const width of [320, 390]) {
+  test(`one keyboard-accessible Appearance control stays in the compact ${width}px navbar`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height: 680 });
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    await login(page, await createUser(request));
+    const navbar = page.getByRole("navigation", { name: "Primary", exact: true });
+    const trigger = page.getByRole("button", { name: "Appearance", exact: true });
+    await expect(trigger).toHaveCount(1);
+    await expect(navbar.getByRole("button", { name: "Appearance", exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await trigger.press("Enter");
+    await expect(option(page, "Juniper")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(option(page, "Slate Navy")).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(option(page, "System")).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expectAppearance(page, "graphite", "dark", "dark");
+    await expectNoHorizontalOverflow(page);
+    const bounds = await picker(page).boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await navbar.getByRole("link", { name: "Browse Jobs", exact: true }).click();
+    await expect(page).toHaveURL(/\/jobs$/);
+    await expect(navbar.getByRole("link", { name: "Browse Jobs", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(trigger).toHaveCount(1);
+    await page.reload();
+    await expectAppearance(page, "graphite", "dark", "dark");
+    await expectNoHorizontalOverflow(page);
+  });
+}
+
 test("saved palette and mode color the canvas without the application module", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(

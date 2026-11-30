@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   getResumes,
@@ -17,6 +18,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogMedia,
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Badge } from "./ui/badge";
@@ -329,6 +331,9 @@ function ResumeSection({ token }: { token: string }) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
+            <AlertDialogMedia>
+              <Trash2 aria-hidden="true" />
+            </AlertDialogMedia>
             <AlertDialogTitle>Delete resume?</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete “{resumeToDelete?.fileName}”.

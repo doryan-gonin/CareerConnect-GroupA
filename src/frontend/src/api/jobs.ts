@@ -29,7 +29,6 @@ export interface JobSearchOptions {
   sortBy?: JobSortBy | string;
   sortOrder?: JobSortOrder | string;
   aiSuggested?: boolean;
-  refreshSuggestions?: boolean;
   page?: number;
   limit?: number;
 }
@@ -48,7 +47,6 @@ export function searchJobs(
     sortBy,
     sortOrder,
     aiSuggested,
-    refreshSuggestions,
     page,
     limit,
   } = options;
@@ -61,7 +59,6 @@ export function searchJobs(
   if (sortBy) params.set("sort_by", sortBy);
   if (sortOrder) params.set("sort_order", sortOrder);
   if (aiSuggested) params.set("ai_suggested", "true");
-  if (refreshSuggestions) params.set("refresh_suggestions", "true");
   if (page) params.set("page", String(page));
   if (limit) params.set("limit", String(limit));
 
@@ -70,6 +67,15 @@ export function searchJobs(
     signal,
     fallbackError: "Failed to load jobs.",
     schema: jobListResponseSchema,
+  });
+}
+
+export function regenerateJobSuggestions(token: string): Promise<void> {
+  return apiRequest("/api/jobs/suggestions/refresh", {
+    token,
+    method: "POST",
+    fallbackError: "Failed to regenerate suggestions.",
+    schema: emptyResponseSchema,
   });
 }
 
