@@ -54,6 +54,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
   const [closingJobId, setClosingJobId] = useState<number | null>(null);
   const applicantRequestId = useRef(0);
+  const resumeRequestId = useRef(0);
 
   // Status feedback scoped per application: { [applicationId]: { type: 'success' | 'error', message: string } }
   const [statusFeedback, setStatusFeedback] = useState<Record<number, Feedback>>({});
@@ -272,6 +273,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
   }, [notificationTarget?.applicationId, notificationTarget?.jobId, selectedJobId, applicants]);
 
   async function handleOpenResumeModal(jobId: number, application: RecruiterApplication) {
+    const requestId = ++resumeRequestId.current;
     setResumeModal({
       isOpen: true,
       applicantName: application.applicant_name || `Applicant #${application.applicant_id}`,
@@ -283,12 +285,14 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
 
     try {
       const blob = await getApplicantResume(token, jobId, application.id);
+      if (requestId !== resumeRequestId.current) return;
       setResumeModal((prev) => ({
         ...prev,
         blob,
         isLoading: false,
       }));
     } catch (err) {
+      if (requestId !== resumeRequestId.current) return;
       setResumeModal((prev) => ({
         ...prev,
         isLoading: false,
@@ -298,6 +302,7 @@ export default function RecruiterDashboard({ token, notificationTarget = null }:
   }
 
   function handleCloseResumeModal() {
+    resumeRequestId.current += 1;
     setResumeModal({
       isOpen: false,
       applicantName: "",
