@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
 import { Skeleton } from "./ui/skeleton";
-import ProfileDetailsSection from "./ProfileDetailsSection";
+import ProfileDetailsSection, { ProfileDetailsSkeleton } from "./ProfileDetailsSection";
 
 function ProfileSection({ token }: { token: string }) {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -104,11 +104,12 @@ function ProfileSection({ token }: { token: string }) {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between border-b">
         <CardTitle>Profile Information</CardTitle>
-        {!isEditing && !isLoading && (
+        {!isEditing && (
           <Button
             type="button"
             variant="link"
-            disabled={isSaving}
+            className={isLoading ? "invisible" : undefined}
+            disabled={isSaving || isLoading}
             onClick={() => {
               setSuccess("");
               setError("");
@@ -134,9 +135,18 @@ function ProfileSection({ token }: { token: string }) {
         )}
 
         {isLoading ? (
-          <div className="flex flex-col gap-3 py-8">
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-4 w-1/2" />
+          <div className="flex flex-col gap-4" role="status" aria-label="Loading profile">
+            <div aria-hidden="true" className="flex flex-col gap-3 text-sm">
+              {["First Name", "Last Name"].map((label) => (
+                <div key={label} className="flex flex-col sm:flex-row sm:justify-between">
+                  <span className="text-muted-foreground">{label}</span>
+                  <span className="flex h-5 items-center">
+                    <Skeleton className="h-3 w-24 motion-reduce:animate-none" />
+                  </span>
+                </div>
+              ))}
+            </div>
+            <ProfileDetailsSkeleton />
           </div>
         ) : isEditing ? (
           <form onSubmit={handleSave} className="mt-4">
@@ -195,15 +205,6 @@ function ProfileSection({ token }: { token: string }) {
                 )}
               </dd>
             </div>
-
-            {profile?.last_updated && (
-              <div className="flex flex-col border-t pt-3 sm:flex-row sm:justify-between">
-                <dt className="text-muted-foreground">Last Updated</dt>
-                <dd className="text-muted-foreground">
-                  {new Date(profile.last_updated).toLocaleString()}
-                </dd>
-              </div>
-            )}
           </dl>
         )}
 
@@ -214,6 +215,14 @@ function ProfileSection({ token }: { token: string }) {
             busy={isSaving || isEditing}
             mutate={handleDetailMutation}
           />
+        )}
+        {profile?.last_updated && !isEditing && (
+          <p className="border-t pt-3 text-sm text-muted-foreground">
+            Last updated{" "}
+            <time dateTime={profile.last_updated}>
+              {new Date(profile.last_updated).toLocaleString()}
+            </time>
+          </p>
         )}
       </CardContent>
     </Card>

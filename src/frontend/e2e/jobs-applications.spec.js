@@ -15,7 +15,7 @@ test("candidate searches, opens posting, submits resume and sees duplicate prote
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await page.getByRole("button", { name: new RegExp(job.title) }).click();
   await page.getByRole("link", { name: "Expand", exact: true }).click();
-  await expect(page.getByRole("heading", { name: job.title, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: job.title, exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Apply Now/i }).click();
   await expect(
     page.getByRole("heading", { name: "Submit Your Application", exact: true }),

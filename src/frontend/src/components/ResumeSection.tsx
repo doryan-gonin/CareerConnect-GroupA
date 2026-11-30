@@ -192,9 +192,13 @@ function ResumeSection({ token }: { token: string }) {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between border-b">
         <CardTitle>Resumes</CardTitle>
-        <span className="text-xs font-medium text-muted-foreground">
-          {resumes.length} / {MAX_RESUMES} uploaded
-        </span>
+        {isLoading ? (
+          <Skeleton aria-hidden="true" className="h-3 w-24 motion-reduce:animate-none" />
+        ) : (
+          <span className="text-xs font-medium text-muted-foreground">
+            {resumes.length} / {MAX_RESUMES} uploaded
+          </span>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {success && (
@@ -219,7 +223,7 @@ function ResumeSection({ token }: { token: string }) {
                 ref={fileInputRef}
                 accept=".pdf,application/pdf"
                 onChange={handleFileChange}
-                disabled={isUploading}
+                disabled={isUploading || isLoading}
                 className="mt-2"
               />
             </label>
@@ -252,19 +256,19 @@ function ResumeSection({ token }: { token: string }) {
         <div>
           <h3 className="mb-2 text-sm font-medium">Your Uploaded Resumes</h3>
           {isLoading ? (
-            <div className="flex flex-col gap-3 py-6">
-              <Skeleton className="h-4 w-2/3" />
-              <Skeleton className="h-4 w-1/2" />
-            </div>
+            <Empty role="status" aria-label="Loading resumes" className="min-h-32 border">
+              <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
+              <Skeleton className="h-3 w-1/2 motion-reduce:animate-none" />
+            </Empty>
           ) : resumes.length === 0 ? (
-            <Empty className="border">
+            <Empty className="min-h-32 border">
               <EmptyHeader>
                 <EmptyTitle>No resumes uploaded yet.</EmptyTitle>
                 <EmptyDescription>Upload a PDF resume to use it when applying.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
-            <ul className="flex flex-col divide-y">
+            <ul className="flex min-h-32 flex-col divide-y">
               {resumes.map((resume) => {
                 const isWorking = actionId === resume.id;
                 return (
