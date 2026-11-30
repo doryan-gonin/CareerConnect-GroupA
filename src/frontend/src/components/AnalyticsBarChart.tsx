@@ -91,7 +91,7 @@ function AnalyticsBarChart({ points, groupBy, valueKey, unit }: AnalyticsBarChar
                   onMouseEnter={() => setHovered(index)}
                 >
                   <div
-                    className={`w-full max-w-10 rounded-t ${hovered === index ? "bg-primary/80" : "bg-primary"}`}
+                    className={`w-full max-w-10 rounded-t ${hovered === index ? "bg-primary-hover" : "bg-chart-1"}`}
                     style={{ height: `${(Number(point[valueKey]) / top) * 100}%` }}
                   />
                 </div>

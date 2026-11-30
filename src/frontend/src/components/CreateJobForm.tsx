@@ -145,11 +145,9 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm"
+      className="rounded-lg border bg-card p-6 text-card-foreground shadow-sm"
     >
-      <h2 className="mb-4 border-b border-gray-100 pb-3 text-lg font-medium text-gray-900">
-        Create Job Posting
-      </h2>
+      <h2 className="mb-4 border-b pb-3 text-lg font-medium">Create Job Posting</h2>
 
       {/* Row 1: Title & Company */}
       <FieldGroup>
@@ -269,7 +267,7 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
         <Field>
           <FieldLabel htmlFor="create-job-schedule">
             Schedule{" "}
-            <span className="text-[11px] text-gray-400 font-normal">
+            <span className="text-[11px] text-muted-foreground font-normal">
               (autofills standard hours)
             </span>
           </FieldLabel>
@@ -311,12 +309,12 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
       />
 
       {/* Row 5: Working Hours Sliders */}
-      <div className="mt-5 border-t border-gray-100 pt-4">
+      <div className="mt-5 border-t pt-4">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Working Hours
           </span>
-          <span className="text-[11px] text-gray-400">
+          <span className="text-[11px] text-muted-foreground">
             Slider 0–60 hrs, or type numeric override
           </span>
         </div>
@@ -349,12 +347,12 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
       </div>
 
       {/* Row 6: Compensation Sliders */}
-      <div className="mt-5 border-t border-gray-100 pt-4">
+      <div className="mt-5 border-t pt-4">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Annual Compensation (CAD)
           </span>
-          <span className="text-[11px] text-gray-400">
+          <span className="text-[11px] text-muted-foreground">
             Slider $20k–$250k, or type numeric override
           </span>
         </div>
