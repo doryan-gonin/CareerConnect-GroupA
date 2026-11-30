@@ -83,7 +83,7 @@ function SavedJobsSection({ token, onViewJob, onBrowseJobs }) {
                     {job.title}
                   </button>
                   {!job.is_active && (
-                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                    <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 ring-1 ring-red-600/20">
                       Closed
                     </span>
                   )}

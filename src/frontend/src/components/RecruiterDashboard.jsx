@@ -583,7 +583,7 @@ async function handleReopenJob(job) {
                     className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
                       job.is_active
                         ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20'
-                        : 'bg-gray-100 text-gray-600'
+                        : 'bg-red-50 text-red-700 ring-1 ring-red-600/20'
                     }`}
                   >
                     {job.is_active ? 'Active' : 'Closed'}
