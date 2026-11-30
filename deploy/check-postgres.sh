@@ -28,7 +28,7 @@ app_password=$(openssl rand -hex 32)
 {
   printf 'DATABASE_URL=postgresql+psycopg://careerconnect:%s@db:5432/careerconnect?sslmode=disable\n' "$app_password"
   printf 'JWT_SECRET_KEY=%s\n' "$(openssl rand -hex 32)"
-  printf 'AI_MOCK_MODE=true\nAI_API_BASE_URL=\nAI_API_KEY=\n'
+  printf 'AI_MOCK_MODE=true\nAI_API_BASE_URL=\nAI_API_KEY=\nJOB_DEADLINE_SWEEP_INTERVAL_SECONDS=1\n'
 } >"$CAREERCONNECT_ENV_FILE"
 unset app_password
 python3 - "$CAREERCONNECT_ENV_FILE" "$CAREERCONNECT_POSTGRES_ENV_FILE" <<'PY'
@@ -163,6 +163,9 @@ request = Request("http://127.0.0.1:8080/api/auth/register", data=payload,
 with urlopen(request, timeout=15) as response:
     assert response.status == 201
 PY
+
+# Prove the real Shipyard lifespan writes reminders and archives as the app role.
+compose exec -T app python - <"$dir/check-deadlines.py"
 
 # Force a database container replacement and confirm PostgreSQL kept the write.
 compose up -d --no-deps --pull never --force-recreate --wait --wait-timeout 90 db

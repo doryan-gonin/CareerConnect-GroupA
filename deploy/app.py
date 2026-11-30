@@ -1,4 +1,4 @@
-"""Serve the built SPA and the unchanged backend on one origin."""
+"""Serve the built SPA and backend on one origin."""
 
 from os import getenv
 from pathlib import Path

@@ -86,7 +86,7 @@ def mark_notification_as_read(
 ):
     """Mark a specific notification as read."""
     notification = session.get(Notification, notification_id)
-    if not notification:
+    if not notification or notification.reference_type == _DISMISSED_DEADLINE:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Notification not found.",
@@ -144,7 +144,7 @@ def delete_notification(
 ):
     """Delete a specific notification."""
     notification = session.get(Notification, notification_id)
-    if not notification:
+    if not notification or notification.reference_type == _DISMISSED_DEADLINE:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Notification not found.",
