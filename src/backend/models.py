@@ -27,6 +27,7 @@ class JobSortBy(str, Enum):
     SALARY_MAX = "salary_max"
     SALARY_MIN = "salary_min"
     HOURS_MAX = "max_hours_per_week"
+    DEADLINE = "deadline"
     SUGGESTION = "suggestion"
 
 class JobSortOrder(str, Enum):
@@ -48,6 +49,7 @@ class NotificationType(str, Enum):
     STATUS_UPDATE = "status_update"
     INTERVIEW_INVITATION = "interview_invitation"
     APPLICATION_RECEIVED = "application_received"
+    DEADLINE_APPROACHING = "deadline_approaching"
     SYSTEM = "system"
 
 class InterviewRole(str, Enum):
@@ -175,6 +177,7 @@ class Job(SQLModel, table=True):
     salary_max: int | None = Field(default=None)
     is_active: bool = Field(default=True, index=True)
     posted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    deadline: datetime | None = Field(default=None, index=True)
 
     recruiter: User | None = Relationship(back_populates="posted_jobs")
     applications: List["Application"] = Relationship(back_populates="job")
@@ -208,6 +211,7 @@ class SavedJob(SQLModel, table=True):
     user_id: int = Field(foreign_key="user.id", index=True, nullable=False)
     job_id: int = Field(foreign_key="job.id", index=True, nullable=False)
     saved_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), index=True)
+    deadline_notified_for: datetime | None = Field(default=None)
 
     user: User | None = Relationship(back_populates="saved_jobs")
     job: Job | None = Relationship()
@@ -382,6 +386,7 @@ class JobCreate(SQLModel):
     max_hours_per_week: int | None = None
     salary_min: int | None = None
     salary_max: int | None = None
+    deadline: datetime | None = None
 
 class JobUpdate(SQLModel):
     title: str | None = None
@@ -396,6 +401,7 @@ class JobUpdate(SQLModel):
     salary_min: int | None = None
     salary_max: int | None = None
     is_active: bool | None = None
+    deadline: datetime | None = None
 
 class JobResponse(SQLModel):
     id: int
@@ -413,6 +419,7 @@ class JobResponse(SQLModel):
     salary_max: int | None = None
     is_active: bool
     posted_at: datetime
+    deadline: datetime | None = None
     ai_suggested: bool = False
     suggestion_score: float | None = None
     suggestion_justification: str | None = None

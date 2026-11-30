@@ -54,11 +54,17 @@ def init_db(target_engine: Engine | None = None):
         return
     # Lightweight schema migration for existing SQLite databases.
     with Session(target) as session:
-        try:
-            session.exec(text("ALTER TABLE user ADD COLUMN is_recruiter BOOLEAN DEFAULT 0 NOT NULL"))
-            session.commit()
-        except Exception:
-            pass
+        for statement in (
+            "ALTER TABLE user ADD COLUMN is_recruiter BOOLEAN DEFAULT 0 NOT NULL",
+            "ALTER TABLE job ADD COLUMN deadline DATETIME",
+            "CREATE INDEX IF NOT EXISTS ix_job_deadline ON job (deadline)",
+            "ALTER TABLE savedjob ADD COLUMN deadline_notified_for DATETIME",
+        ):
+            try:
+                session.exec(text(statement))
+                session.commit()
+            except Exception:
+                session.rollback()
 
 
 def get_session():
