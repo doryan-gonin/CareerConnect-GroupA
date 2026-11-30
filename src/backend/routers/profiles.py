@@ -24,6 +24,7 @@ from backend.models import (
     Resume,
     ProfileUpdate,
     ProfileResponse,
+    RecruiterProfileResponse,
     ProfileLinkCreate,
     ProfileLinkResponse,
     ProfileLanguageCreate,
@@ -54,6 +55,39 @@ def get_or_create_profile(user_id: int, session: Session) -> Profile:
 def read_my_profile(current_user: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]):
     return get_or_create_profile(current_user.id, session)
 
+def format_user_display_name(user: User | None, profile: Profile | None) -> str | None:
+    if profile:
+        full_name = f"{profile.first_name} {profile.last_name}".strip()
+        if full_name:
+            return full_name
+    if user:
+        return str(user.email_address)
+    return None
+
+
+def get_recruiter_attribution_map(
+    session: Session,
+    recruiter_ids: set[int],
+) -> dict[int, dict[str, str | None]]:
+    """Batch-load display name, company, and job title for a set of recruiter user IDs."""
+    if not recruiter_ids:
+        return {}
+    users = session.exec(select(User).where(User.id.in_(recruiter_ids))).all()
+    profiles = session.exec(select(Profile).where(Profile.user_id.in_(recruiter_ids))).all()
+    users_by_id = {u.id: u for u in users if u.id is not None}
+    profiles_by_user = {p.user_id: p for p in profiles}
+    result: dict[int, dict[str, str | None]] = {}
+    for uid in recruiter_ids:
+        user = users_by_id.get(uid)
+        profile = profiles_by_user.get(uid)
+        result[uid] = {
+            "name": format_user_display_name(user, profile),
+            "company": profile.company_name if profile and profile.company_name else None,
+            "title": profile.job_title if profile and profile.job_title else None,
+        }
+    return result
+
+
 # Update profile
 @router.put("/me", response_model=ProfileResponse)
 def update_profile(payload: ProfileUpdate, current_user: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]):
@@ -64,12 +98,49 @@ def update_profile(payload: ProfileUpdate, current_user: Annotated[User, Depends
         profile.first_name = payload.first_name
     if payload.last_name is not None:
         profile.last_name = payload.last_name
+    if payload.company_name is not None:
+        profile.company_name = payload.company_name.strip() or None
+    if payload.job_title is not None:
+        profile.job_title = payload.job_title.strip() or None
+    if payload.location is not None:
+        profile.location = payload.location.strip() or None
+    if payload.bio is not None:
+        profile.bio = payload.bio.strip() or None
 
     profile.last_updated = datetime.now(timezone.utc)
 
     session.commit()
     session.refresh(profile)
     return profile
+
+
+@router.get("/recruiters/{recruiter_id}", response_model=RecruiterProfileResponse)
+def read_recruiter_profile(
+    recruiter_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+):
+    """Return public profile details for a recruiter."""
+    recruiter = session.get(User, recruiter_id)
+    if not recruiter or not recruiter.is_recruiter:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recruiter profile not found.",
+        )
+
+    profile = get_or_create_profile(recruiter.id, session)
+    return RecruiterProfileResponse(
+        user_id=recruiter.id,
+        first_name=profile.first_name,
+        last_name=profile.last_name,
+        company_name=profile.company_name,
+        job_title=profile.job_title,
+        location=profile.location,
+        bio=profile.bio,
+        last_updated=profile.last_updated,
+        links=profile.links,
+        experience=profile.experience,
+    )
 
 
 # ----------------
