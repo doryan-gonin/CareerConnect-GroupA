@@ -1,4 +1,4 @@
-"""Serve the built SPA and the unchanged backend on one origin."""
+"""Serve the built SPA and backend on one origin."""
 
 from os import getenv
 from pathlib import Path
@@ -19,6 +19,7 @@ if not getenv("DATABASE_URL"):
 from backend.config import AI_API_BASE_URL, AI_API_KEY, AI_MOCK_MODE, AI_MODEL
 from backend.database import engine
 from backend.main import app as backend
+from backend.services.deadline_service import deadline_scheduler
 from deploy.postgres_schema import validate as validate_postgres_schema
 
 shipyard = getenv("CAREERCONNECT_REQUIRE_POSTGRES") == "1"
@@ -69,11 +70,15 @@ async def app(scope: Scope, receive: Receive, send: Send) -> None:
             await run_in_threadpool(validate_postgres_schema)
         except Exception:
             await send(
-                {"type": "lifespan.startup.failed", "message": "PostgreSQL schema validation failed"}
+                {
+                    "type": "lifespan.startup.failed",
+                    "message": "PostgreSQL schema validation failed",
+                }
             )
             return
-        await send({"type": "lifespan.startup.complete"})
-        await receive()
+        async with deadline_scheduler():
+            await send({"type": "lifespan.startup.complete"})
+            await receive()
         await send({"type": "lifespan.shutdown.complete"})
         return
     if scope["type"] != "http":

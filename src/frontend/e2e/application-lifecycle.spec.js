@@ -58,7 +58,7 @@ test("saving a job with an upcoming deadline creates one reminder that opens the
 }) => {
   const candidate = await createUser(request);
   const recruiter = await createUser(request, true);
-  // The recruiter forms do not expose the deadline field; seed a job due tomorrow.
+  // Seed a job due tomorrow so this journey can focus on the applicant.
   const job = await createJob(request, recruiter, {
     deadline: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
   });
@@ -71,6 +71,14 @@ test("saving a job with an upcoming deadline creates one reminder that opens the
   await card.getByRole("button", { name: "Save job", exact: true }).click();
   // The bookmark label updates optimistically; it is enabled again after persistence.
   await expect(card.getByRole("button", { name: "Remove saved job", exact: true })).toBeEnabled();
+
+  await page.getByRole("link", { name: "Saved Jobs", exact: true }).click();
+  const saved = page.getByTestId("saved-job-item").filter({ hasText: job.title });
+  await expect(saved.locator("time")).toHaveAttribute(
+    "datetime",
+    new Date(job.deadline).toISOString(),
+  );
+  await expect(saved.getByText("Closing soon", { exact: true })).toBeVisible();
 
   const reminderTitle = `Upcoming deadline: ${job.title}`;
   const reminder = page.getByRole("button", { name: reminderTitle });

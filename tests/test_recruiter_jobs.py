@@ -1,5 +1,7 @@
 """Coverage for recruiter-only job management and applicant review routes."""
 
+from datetime import datetime, timedelta, timezone
+
 from sqlmodel import select
 
 from backend.models import Application, JobViewLog, Resume
@@ -120,7 +122,7 @@ def test_recruiter_job_update_delete_and_view_deduplication(
         json={
             "title": "Updated title",
             "salary_min": 60000,
-            "deadline": "2026-06-20T12:00:00-04:00",
+            "deadline": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
         },
         headers=recruiter_headers,
     )

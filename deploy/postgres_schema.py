@@ -5,6 +5,7 @@ import sys
 from os import getenv
 
 from sqlalchemy import create_mock_engine, inspect, text
+from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.sql.sqltypes import Enum
 from sqlmodel import SQLModel
 
@@ -71,6 +72,37 @@ WHERE nspname = 'public' AND relkind IN ('r', 'p', 'S')
 """)
 
 
+# A full btree with deadline as its first key supports range checks and ordering.
+# pg_index flags matter: a failed concurrent build can leave a reflected index
+# that PostgreSQL won't use. The equivalent index need not have a specific name.
+_DEADLINE_INDEX_CHECK = text("""
+SELECT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_index AS i
+    JOIN pg_catalog.pg_attribute AS a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+    JOIN pg_catalog.pg_class AS idx ON idx.oid = i.indexrelid
+    JOIN pg_catalog.pg_am AS am ON am.oid = idx.relam
+    WHERE i.indrelid = 'public.job'::regclass AND a.attname = 'deadline'
+      AND am.amname = 'btree' AND i.indpred IS NULL
+      AND i.indisvalid AND i.indisready AND i.indislive
+)
+""")
+
+# Match ON CONFLICT (dedupe_key): one plain key column (INCLUDE columns are
+# allowed), a full unique index, and immediate enforcement. An inferred
+# deferrable index can break inserts even alongside a valid immediate index.
+# NULLs must remain distinct so unkeyed notifications can coexist.
+_DEADLINE_ARBITER_CHECK = text("""
+SELECT count(*) > 0
+       AND bool_and(i.indimmediate AND i.indisready AND i.indislive AND NOT i.indnullsnotdistinct)
+FROM pg_catalog.pg_index AS i
+JOIN pg_catalog.pg_attribute AS a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+WHERE i.indrelid = 'public.notification'::regclass AND a.attname = 'dedupe_key'
+  AND i.indisunique AND NOT i.indisexclusion AND i.indisvalid
+  AND i.indnkeyatts = 1 AND i.indpred IS NULL
+""")
+
+
 class SchemaError(Exception):
     """Safe validation failure message; never carries connection parameters."""
 
@@ -97,18 +129,38 @@ def validate() -> None:
             if table.name not in tables:
                 raise SchemaError(f"PostgreSQL schema is missing table {table.name}")
             columns = {
-                column["name"]: column["type"]
+                column["name"]: column
                 for column in inspector.get_columns(table.name, schema=schema)
             }
             for column in table.columns:
                 actual = columns.get(column.name)
                 if actual is None:
                     raise SchemaError(f"PostgreSQL schema is missing {table.name}.{column.name}")
+                actual_type = actual["type"]
                 if isinstance(column.type, Enum) and (
-                    getattr(actual, "name", None) != column.type.name
+                    getattr(actual_type, "name", None) != column.type.name
                     or not set(column.type.enums) <= set(enums.get(column.type.name, []))
                 ):
                     raise SchemaError(f"PostgreSQL enum mismatch for {table.name}.{column.name}")
+            if table.name == "job":
+                deadline = columns["deadline"]
+                deadline_type = deadline["type"]
+                if (
+                    not isinstance(deadline_type, TIMESTAMP)
+                    or not deadline_type.timezone
+                    or not deadline["nullable"]
+                ):
+                    raise SchemaError(
+                        "PostgreSQL schema requires nullable timestamptz for job.deadline"
+                    )
+            if table.name == "notification" and not columns["dedupe_key"]["nullable"]:
+                raise SchemaError("PostgreSQL schema requires nullable notification.dedupe_key")
+        if not conn.execute(_DEADLINE_INDEX_CHECK).scalar_one():
+            raise SchemaError("PostgreSQL schema requires a valid btree index on job.deadline")
+        if not conn.execute(_DEADLINE_ARBITER_CHECK).scalar_one():
+            raise SchemaError(
+                "PostgreSQL schema requires a usable immediate unique index on notification.dedupe_key"
+            )
 
 
 def main() -> int:

@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlmodel import Session, col, select
 
+from backend.config import JOB_DEADLINE_REMINDER_HOURS
 from backend.models import (
     Application,
     ApplicationStatus,
@@ -11,16 +13,8 @@ from backend.models import (
     NotificationType,
     SavedJob,
     User,
+    as_utc,
 )
-
-DEADLINE_REMINDER_WINDOW = timedelta(days=3)
-
-
-def _as_utc(value: datetime) -> datetime:
-    """Normalize aware and legacy-naive timestamps to UTC for comparisons."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def create_notification(
@@ -133,72 +127,64 @@ def notify_status_change(
 
 def generate_deadline_reminders(
     session: Session,
-    user_id: int,
+    user_id: int | None = None,
     *,
     now: datetime | None = None,
-    reminder_window: timedelta = DEADLINE_REMINDER_WINDOW,
 ) -> list[Notification]:
-    """Create one reminder for each saved job whose deadline is approaching.
+    """Check one candidate's bookmarks on read, or all bookmarks in a sweep.
 
-    The check is intentionally safe to invoke repeatedly (for example when a
-    user opens their notification panel or a scheduler calls the endpoint).
-    Deadlines at the current instant are included; deadlines already in the
-    past are excluded so an overdue posting cannot generate a reminder on every
-    request.  The UTC deadline is part of the dedupe key, allowing a recruiter
-    to move a deadline and receive a new reminder for the new date.
-
-    The caller owns the transaction and should commit after this function
-    returns.  ``Notification.dedupe_key`` provides a database-level backstop
-    against duplicate writes from concurrent workers.
+    The caller owns the transaction. Both paths use beta's original UTC
+    dedupe key, including for reminders issued before the sweep existed.
     """
-    current = _as_utc(now or datetime.now(timezone.utc))
-    upper_bound = current + reminder_window
-    saved_jobs = session.exec(
-        select(SavedJob, Job)
+    current = as_utc(now or datetime.now(timezone.utc))
+    upper_bound = current + timedelta(hours=JOB_DEADLINE_REMINDER_HOURS)
+    already_applied = (
+        select(col(Application.id))
+        .where(Application.job_id == Job.id, Application.applicant_id == SavedJob.user_id)
+        .correlate(Job, SavedJob)
+        .exists()
+    )
+    query = (
+        select(SavedJob.user_id, col(Job.id), col(Job.deadline), Job.title, Job.company_name)
         .join(Job, SavedJob.job_id == Job.id)
-        .where(SavedJob.user_id == user_id, Job.is_active)
-    ).all()
+        .where(Job.is_active, col(Job.deadline) > current, col(Job.deadline) <= upper_bound)
+        .where(~already_applied)
+        .order_by(SavedJob.user_id, SavedJob.job_id)
+    )
+    if user_id is not None:
+        query = query.where(SavedJob.user_id == user_id)
+    insert = postgres_insert if session.get_bind().dialect.name == "postgresql" else sqlite_insert
 
     reminders: list[Notification] = []
-    for saved_job, job in saved_jobs:
-        if job.deadline is None:
+    for candidate_id, job_id, deadline, title, company in session.exec(query).all():
+        deadline = as_utc(deadline)
+        key = f"deadline-reminder:{candidate_id}:{job_id}:{deadline.isoformat()}"
+        if session.exec(select(Notification.id).where(Notification.dedupe_key == key)).first():
             continue
-        deadline = _as_utc(job.deadline)
-        if deadline < current or deadline > upper_bound:
-            continue
-
-        deadline_key = deadline.isoformat()
-        dedupe_key = f"deadline-reminder:{user_id}:{job.id}:{deadline_key}"
-        existing = session.exec(
-            select(Notification.id).where(Notification.dedupe_key == dedupe_key)
-        ).first()
-        if existing is not None:
-            continue
-
-        title = f"Upcoming deadline: {job.title}"
-        message = (
-            f"The application deadline for {job.title} at {job.company_name} "
-            f"is {deadline.strftime('%Y-%m-%d %H:%M UTC')}."
+        # Concurrent reads and sweeps can both miss the SELECT. The existing
+        # unique index arbitrates the insert without rolling back other work.
+        statement = (
+            insert(Notification)
+            .values(
+                user_id=candidate_id,
+                title=f"Upcoming deadline: {title}",
+                message=(
+                    f"The application deadline for {title} at {company} "
+                    f"is {deadline.strftime('%Y-%m-%d %H:%M UTC')}."
+                ),
+                notification_type=NotificationType.DEADLINE_REMINDER,
+                is_read=False,
+                created_at=current,
+                reference_id=job_id,
+                reference_type="job_deadline",
+                dedupe_key=key,
+            )
+            .on_conflict_do_nothing(index_elements=[col(Notification.dedupe_key)])
+            .returning(Notification)
         )
-        try:
-            # A savepoint converts a concurrent insert racing this check into
-            # a harmless no-op while preserving the caller's transaction.
-            with session.begin_nested():
-                reminder = create_notification(
-                    session=session,
-                    user_id=user_id,
-                    title=title,
-                    message=message,
-                    notification_type=NotificationType.DEADLINE_REMINDER,
-                    reference_id=job.id,
-                    reference_type="job_deadline",
-                    dedupe_key=dedupe_key,
-                )
-                session.flush()
+        reminder = session.scalars(statement).one_or_none()
+        if reminder is not None:
             reminders.append(reminder)
-        except IntegrityError:
-            # Another worker created the same keyed reminder first.
-            continue
 
     return reminders
 

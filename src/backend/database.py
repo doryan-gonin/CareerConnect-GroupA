@@ -58,6 +58,7 @@ def init_db(target_engine: Engine | None = None):
         for statement in (
             "ALTER TABLE user ADD COLUMN is_recruiter BOOLEAN DEFAULT 0 NOT NULL",
             "ALTER TABLE job ADD COLUMN deadline TIMESTAMP WITH TIME ZONE",
+            "CREATE INDEX IF NOT EXISTS ix_job_deadline ON job (deadline)",
             "ALTER TABLE notification ADD COLUMN dedupe_key VARCHAR",
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_notification_dedupe_key ON notification (dedupe_key)",
             "ALTER TABLE application ADD COLUMN links JSON",

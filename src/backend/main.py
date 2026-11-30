@@ -16,17 +16,16 @@ from backend.routers import (
     profiles,
     saved_jobs,
 )
+from backend.services.deadline_service import deadline_scheduler
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Code here runs once on startup
     if getenv("TESTING", "").lower() not in ("true", "1"):
         init_db()
 
-    yield
-
-    # Code here runs once when server closes
+    async with deadline_scheduler():
+        yield
 
 
 app = FastAPI(title="CareerConnect", lifespan=lifespan)

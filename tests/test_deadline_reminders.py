@@ -51,9 +51,12 @@ def test_deadline_reminder_is_generated_once_for_saved_job(db_session, test_user
     assert reminder.reference_type == "job_deadline"
 
 
-def test_deadline_boundaries_include_due_and_skip_overdue_or_far_future(db_session, test_user):
+def test_deadline_boundaries_include_upper_limit_and_skip_expired_or_far_future(
+    db_session, test_user
+):
     now = datetime(2026, 6, 15, 12, tzinfo=timezone.utc)
-    due = _saved_job(db_session, test_user["id"], deadline=now)
+    due = _saved_job(db_session, test_user["id"], deadline=now + timedelta(days=3))
+    _saved_job(db_session, test_user["id"], deadline=now)
     _saved_job(db_session, test_user["id"], deadline=now - timedelta(seconds=1))
     _saved_job(db_session, test_user["id"], deadline=now + timedelta(days=3, seconds=1))
 
@@ -87,6 +90,8 @@ def test_job_api_normalizes_offset_deadline_before_reminder_check(
     client, test_user, recruiter_user, db_session
 ):
     headers = _login(client, recruiter_user)
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=5)).replace(microsecond=0)
+    eastern_offset = timezone(timedelta(hours=-4))
     response = client.post(
         "/api/jobs",
         headers=headers,
@@ -96,7 +101,7 @@ def test_job_api_normalizes_offset_deadline_before_reminder_check(
             "description": "A role",
             "location": "Toronto",
             "category": "Engineering",
-            "deadline": "2026-06-15T13:00:00-04:00",
+            "deadline": deadline.astimezone(eastern_offset).isoformat(),
         },
     )
     assert response.status_code == 201
@@ -107,7 +112,8 @@ def test_job_api_normalizes_offset_deadline_before_reminder_check(
     reminders = generate_deadline_reminders(
         db_session,
         test_user["id"],
-        now=datetime(2026, 6, 15, 12, tzinfo=timezone.utc),
+        now=deadline - timedelta(seconds=1),
     )
 
+    assert datetime.fromisoformat(response.json()["deadline"]) == deadline
     assert len(reminders) == 1

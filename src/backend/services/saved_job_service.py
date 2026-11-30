@@ -26,7 +26,7 @@ def _find_bookmark(session: Session, user_id: int, job_id: int) -> SavedJob | No
 def save_bookmark(session: Session, user_id: int, job_id: int) -> tuple[SavedJob, bool] | None:
     """Return the bookmark and whether it was newly created."""
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_open():
         return None
 
     saved = _find_bookmark(session, user_id, job_id)

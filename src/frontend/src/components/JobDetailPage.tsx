@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { getJobById } from "../api/jobs";
 import { getMyApplications, submitApplication } from "../api/applications";
+import JobDeadline from "./JobDeadline";
 import ApplicationForm from "./ApplicationForm";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
 import MarkdownView from "./MarkdownView";
@@ -264,6 +265,7 @@ function JobDetailPage({
               </div>
               <h1 className="text-2xl font-bold sm:text-3xl">{job.title}</h1>
               <p className="text-sm text-muted-foreground">{job.location}</p>
+              <JobDeadline value={job.deadline} />
             </CardHeader>
             <CardContent>
               <div className="my-6 grid grid-cols-2 gap-4 rounded-xl bg-muted/40 p-4 sm:grid-cols-3 sm:p-6">

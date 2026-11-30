@@ -15,6 +15,7 @@ const SCHEDULES = ["All schedules", ...JOB_SCHEDULES];
 const SORTS = {
   "Newest first": { sortBy: "posted_at", sortOrder: "desc" },
   "Oldest first": { sortBy: "posted_at", sortOrder: "asc" },
+  "Soonest deadline": { sortBy: "deadline", sortOrder: "asc" },
   "Highest salary": { sortBy: "salary_max", sortOrder: "desc" },
   "Lowest salary": { sortBy: "salary_min", sortOrder: "asc" },
   "Most hours": { sortBy: "max_hours_per_week", sortOrder: "desc" },

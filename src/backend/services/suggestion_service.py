@@ -23,6 +23,7 @@ from backend.config import (
     AI_SUGGESTIONS_CACHE_TTL_MINUTES,
 )
 from backend.models import Job, JobSuggestion, JobViewLog, Resume, SearchLog, User
+from backend.services.deadline_service import unexpired_jobs
 from backend.services.interview_service import extract_resume_text
 
 MAX_JOBS_IN_PROMPT = 100
@@ -214,7 +215,7 @@ def refresh_suggestions(
     if jobs is None:
         jobs = session.exec(
             select(Job)
-            .where(Job.is_active)
+            .where(Job.is_active, unexpired_jobs())
             .order_by(Job.posted_at.desc(), Job.id.desc())
             .limit(MAX_JOBS_IN_PROMPT)
         ).all()

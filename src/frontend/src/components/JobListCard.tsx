@@ -2,6 +2,7 @@ import { MapPin, Sparkles } from "lucide-react";
 import { cn } from "cn";
 import type { ApplicationStatus, Job } from "../api/types";
 import ApplicationStatusBadge from "./ApplicationStatusBadge";
+import JobDeadline from "./JobDeadline";
 import SavedJobButton from "./SavedJobButton";
 import { Badge } from "./ui/badge";
 
@@ -59,6 +60,7 @@ export default function JobListCard({
         <span aria-hidden="true">·</span>
         <span>{job.job_schedule}</span>
       </p>
+      <JobDeadline value={job.deadline} />
       {(job.ai_suggested || applicationStatus) && (
         <div className="flex flex-wrap items-center gap-2">
           {job.ai_suggested && (

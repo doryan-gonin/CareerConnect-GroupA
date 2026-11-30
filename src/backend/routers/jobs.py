@@ -35,7 +35,9 @@ from backend.models import (
     SavedJobWithUserResponse,
     SearchLog,
     User,
+    as_utc,
 )
+from backend.services.deadline_service import unexpired_jobs
 from backend.services.notification_service import notify_new_application_received
 from backend.services.saved_job_service import list_bookmarks, remove_bookmark, save_bookmark
 from backend.services.suggestion_service import get_cached_suggestions, refresh_suggestions
@@ -43,13 +45,13 @@ from backend.services.suggestion_service import get_cached_suggestions, refresh_
 router = APIRouter(tags=["Jobs"])
 
 
-def _normalize_deadline(value: datetime | None) -> datetime | None:
-    """Persist deadline instants in UTC even on SQLite (which drops tzinfo)."""
+def _future_deadline(value: datetime | None) -> datetime | None:
     if value is None:
         return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+    deadline = as_utc(value)
+    if deadline <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Job deadline must be in the future.")
+    return deadline
 
 
 @router.get("/saved", response_model=List[SavedJobWithUserResponse])
@@ -162,7 +164,7 @@ def list_jobs(
     Search and filter active job opportunities with pagination.
     Returns full job objects so clients can render listing cards without subsequent API calls.
     """
-    conditions = [Job.is_active]
+    conditions = [Job.is_active, unexpired_jobs()]
 
     if keyword and keyword.strip():
         term = f"%{keyword.strip()}%"
@@ -237,11 +239,12 @@ def list_jobs(
         JobSortBy.SALARY_MAX: Job.salary_max,
         JobSortBy.SALARY_MIN: Job.salary_min,
         JobSortBy.HOURS_MAX: Job.max_hours_per_week,
+        JobSortBy.DEADLINE: Job.deadline,
     }
 
     sort_column = sort_columns.get(sort_by)
     offset = (page - 1) * limit
-    if ai_suggested:
+    if ai_suggested and sort_by != JobSortBy.DEADLINE:
         all_jobs = session.exec(select(Job).where(*conditions)).all()
         jobs = sorted(
             all_jobs,
@@ -467,10 +470,10 @@ def get_job_by_id(
 ):
     """
     Fetch complete details for a single job posting.
-    Returns 404 if not found or inactive.
+    Returns 404 if not found, inactive, or past the deadline.
     """
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_open():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job posting not found.",
@@ -504,7 +507,7 @@ def record_job_view(
 ):
     """Record the first view of an active job for the current user."""
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_open():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job posting not found.",
@@ -544,7 +547,7 @@ def create_job(
         max_hours_per_week=payload.max_hours_per_week,
         salary_min=payload.salary_min,
         salary_max=payload.salary_max,
-        deadline=_normalize_deadline(payload.deadline),
+        deadline=_future_deadline(payload.deadline),
     )
     session.add(job)
     session.commit()
@@ -562,7 +565,8 @@ def update_job(
     """
     Update an existing job posting. Only the recruiter who created it may modify it.
     """
-    job = session.get(Job, job_id)
+    # Serialize recruiter changes with the sweep's conditional UPDATE on PostgreSQL.
+    job = session.get(Job, job_id, with_for_update=True)
     if not job:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -577,7 +581,17 @@ def update_job(
 
     update_data = payload.model_dump(exclude_unset=True)
     if "deadline" in update_data:
-        update_data["deadline"] = _normalize_deadline(update_data["deadline"])
+        update_data["deadline"] = _future_deadline(update_data["deadline"])
+    effective_deadline = update_data.get("deadline", job.deadline)
+    if (
+        update_data.get("is_active") is True
+        and effective_deadline is not None
+        and as_utc(effective_deadline) <= datetime.now(timezone.utc)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Extend or clear the expired deadline before reopening this posting.",
+        )
     for field, value in update_data.items():
         setattr(job, field, value)
 
@@ -630,7 +644,7 @@ def apply_to_job(
     - Prevents duplicate applications for the same job by the same user.
     """
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_open():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job posting not found or is no longer active.",

@@ -1,6 +1,8 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { createJob } from "../api/jobs";
 import { jobFormSchema } from "../api/schemas";
+import { readDeadlineInput } from "../utils/deadline";
+import JobDeadlineField from "./JobDeadlineField";
 import SliderNumberInput from "./SliderNumberInput";
 import MarkdownEditor from "./MarkdownEditor";
 import LocationAutocomplete from "./LocationAutocomplete";
@@ -54,6 +56,8 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
   const [form, setForm] = useState<FormState>(initialForm);
   const [categorySelect, setCategorySelect] = useState(PRESET_CATEGORIES[0]);
   const [customCategory, setCustomCategory] = useState("");
+  const [deadlineInput, setDeadlineInput] = useState("");
+  const [deadlineError, setDeadlineError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -71,6 +75,14 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setDeadlineError("");
+    let deadline: string | null;
+    try {
+      deadline = readDeadlineInput(deadlineInput);
+    } catch (err) {
+      setDeadlineError((err as Error).message);
+      return;
+    }
 
     const finalCategory = categorySelect === "Other" ? customCategory.trim() : categorySelect;
     if (!finalCategory) {
@@ -81,6 +93,7 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
     const payload: JobCreate = {
       ...form,
       category: finalCategory,
+      deadline,
       job_type: isJobType(form.job_type) ? form.job_type : undefined,
       job_schedule: isJobSchedule(form.job_schedule) ? form.job_schedule : undefined,
       min_hours_per_week:
@@ -287,6 +300,15 @@ export default function CreateJobForm({ token, onCreated, onCancel }: Props) {
           </Select>
         </Field>
       </div>
+
+      <JobDeadlineField
+        value={deadlineInput}
+        error={deadlineError}
+        onChange={(value) => {
+          setDeadlineInput(value);
+          setDeadlineError("");
+        }}
+      />
 
       {/* Row 5: Working Hours Sliders */}
       <div className="mt-5 border-t border-gray-100 pt-4">

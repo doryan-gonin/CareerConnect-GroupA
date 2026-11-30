@@ -16,6 +16,7 @@ if __name__ == "__main__":
             "AI_API_KEY": "",
             "AI_API_BASE_URL": "",
             "TESTING": "false",
+            "JOB_DEADLINE_SWEEP_INTERVAL_SECONDS": "1",
         })
         import uvicorn
         uvicorn.run("backend.main:app", host="127.0.0.1", port=int(os.getenv("PORT", "8765")))
