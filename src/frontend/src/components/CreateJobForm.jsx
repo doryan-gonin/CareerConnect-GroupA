@@ -28,8 +28,11 @@ const initialForm = {
   deadline: '',
 }
 
-export default function CreateJobForm({ token, onCreated, onCancel }) {
-  const [form, setForm] = useState(initialForm)
+export default function CreateJobForm({ token, onCreated, onCancel, defaultCompanyName = '' }) {
+  const [form, setForm] = useState({
+    ...initialForm,
+    company_name: defaultCompanyName || '',
+  })
   const [categorySelect, setCategorySelect] = useState(PRESET_CATEGORIES[0])
   const [customCategory, setCustomCategory] = useState('')
   const [saving, setSaving] = useState(false)

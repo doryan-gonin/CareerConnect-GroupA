@@ -37,7 +37,16 @@ export async function getProfile(token) {
   return body
 }
 
-export async function updateProfile(token, { firstName, lastName }) {
+export async function updateProfile(token, { firstName, lastName, companyName, jobTitle, location, bio }) {
+  const payload = {
+    first_name: firstName,
+    last_name: lastName,
+  }
+  if (companyName !== undefined) payload.company_name = companyName
+  if (jobTitle !== undefined) payload.job_title = jobTitle
+  if (location !== undefined) payload.location = location
+  if (bio !== undefined) payload.bio = bio
+
   let response
   try {
     response = await fetch(`${API_BASE_URL}/api/profiles/me`, {
@@ -46,10 +55,7 @@ export async function updateProfile(token, { firstName, lastName }) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({
-        first_name: firstName,
-        last_name: lastName,
-      }),
+      body: JSON.stringify(payload),
     })
   } catch {
     throw new Error('Could not reach the server. Is the backend running?')
@@ -64,6 +70,32 @@ export async function updateProfile(token, { firstName, lastName }) {
 
   if (!response.ok) {
     throw new Error(extractErrorMessage(body, 'Failed to update profile.'))
+  }
+
+  return body
+}
+
+export async function getRecruiterProfile(token, recruiterId) {
+  let response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/profiles/recruiters/${recruiterId}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    })
+  } catch {
+    throw new Error('Could not reach the server. Is the backend running?')
+  }
+
+  let body = null
+  try {
+    body = await response.json()
+  } catch {
+    // ignore
+  }
+
+  if (!response.ok) {
+    throw new Error(extractErrorMessage(body, 'Failed to load recruiter profile.'))
   }
 
   return body
