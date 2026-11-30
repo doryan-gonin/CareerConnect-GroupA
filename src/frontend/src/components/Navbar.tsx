@@ -1,50 +1,23 @@
-import type { MouseEvent, ReactNode } from "react";
+import { Menu } from "@base-ui/react/menu";
+import { ChevronDown, Menu as MenuIcon } from "lucide-react";
+import type { MouseEvent } from "react";
 import type { Notification } from "../api/types";
 import NotificationBell from "./NotificationBell";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 
-const primaryLinks = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/jobs", label: "Browse Jobs" },
-  { href: "/saved", label: "Saved Jobs", candidateOnly: true },
-  { href: "/interview", label: "Interview Prep", candidateOnly: true },
-  { href: "/analytics", label: "Analytics", candidateOnly: true },
+const browse = { href: "/jobs", label: "Browse Jobs" };
+const analytics = { href: "/analytics", label: "Analytics" };
+const candidateMenuLinks = [
+  { href: "/saved", label: "Saved Jobs" },
+  { href: "/interview", label: "Interview Prep" },
 ];
-
-function NavLink({
-  href,
-  onNavigate,
-  current,
-  className,
-  children,
-}: {
-  href: string;
-  onNavigate: (href: string) => void;
-  current?: "page" | "location";
-  className: string;
-  children: ReactNode;
-}) {
-  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return;
-    event.preventDefault();
-    onNavigate(href);
-  }
-
-  return (
-    <a href={href} onClick={handleClick} aria-current={current} className={className}>
-      {children}
-    </a>
-  );
-}
 
 interface NavbarProps {
   token: string;
@@ -65,6 +38,27 @@ export default function Navbar({
   isRecruiter,
   onNotificationClick,
 }: NavbarProps) {
+  function current(href: string) {
+    if (currentPath === href) return "page";
+    if (currentPath.startsWith(`${href}/`)) return "location";
+  }
+
+  function follow(event: MouseEvent<HTMLAnchorElement>) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    onNavigate(event.currentTarget.pathname);
+  }
+
+  const hasCurrentMenuLink = !isRecruiter && candidateMenuLinks.some(({ href }) => current(href));
+
   return (
     <header className="border-b bg-card">
       <a
@@ -73,53 +67,78 @@ export default function Navbar({
       >
         {currentPath === "/jobs" ? "Skip to job results" : "Skip to main content"}
       </a>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:px-6 lg:flex-nowrap">
-        <div className="flex items-center gap-2">
-          <NavLink
-            href="/dashboard"
-            onNavigate={onNavigate}
-            className="rounded-sm py-1 text-xl font-bold tracking-tight focus-visible:focus-ring"
-          >
-            Career<span className="text-primary">Connect</span>
-          </NavLink>
-          {isRecruiter && (
-            <Badge variant="secondary" className="hidden min-[370px]:inline-flex">
-              Recruiter
-            </Badge>
-          )}
-        </div>
-        <nav
-          aria-label="Primary"
-          className="order-last flex w-full flex-wrap items-center gap-x-1 lg:order-none lg:w-auto"
+      <nav
+        aria-label="Primary"
+        className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-4 pt-1 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-6 sm:px-6 sm:py-1.5"
+      >
+        <a
+          href="/dashboard"
+          onClick={follow}
+          aria-label="CareerConnect dashboard"
+          aria-current={current("/dashboard")}
+          className="relative inline-flex min-h-11 w-fit items-center rounded-sm text-lg font-bold tracking-tight whitespace-nowrap focus-visible:focus-ring after:absolute after:inset-x-0 after:bottom-1 after:h-0.5 after:rounded-full [&[aria-current]]:after:bg-primary"
         >
-          {primaryLinks.map(({ href, label, candidateOnly }) => {
-            if (isRecruiter && candidateOnly) return null;
-            const current =
-              currentPath === href
-                ? "page"
-                : currentPath.startsWith(`${href}/`)
-                  ? "location"
-                  : undefined;
-            return (
-              <NavLink
-                key={href}
-                href={href}
-                onNavigate={onNavigate}
-                current={current}
-                className="inline-flex min-h-10 items-center rounded-md px-2 text-sm font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:focus-ring [&[aria-current]]:bg-accent [&[aria-current]]:text-accent-foreground"
-              >
-                {label}
-              </NavLink>
-            );
-          })}
-        </nav>
-        <div className="flex shrink-0 items-center gap-2">
-          <NotificationBell token={token} onNotificationClick={onNotificationClick} />
-          <Button variant="outline" size="sm" onClick={onLogout} disabled={isLoggingOut}>
-            {isLoggingOut ? "Logging out…" : "Log out"}
-          </Button>
+          <span>
+            Career<span className="text-primary">Connect</span>
+          </span>
+        </a>
+        <div className="col-span-2 row-start-2 -ml-2 flex min-w-0 items-center gap-1 sm:col-span-1 sm:row-start-auto sm:ml-0">
+          {(isRecruiter ? [browse] : [browse, analytics]).map(({ href, label }) => (
+            <a
+              key={href}
+              href={href}
+              onClick={follow}
+              aria-current={current(href)}
+              className="relative inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground focus-visible:focus-ring after:absolute after:inset-x-2 after:bottom-1 after:h-0.5 after:rounded-full [&[aria-current]]:text-primary [&[aria-current]]:after:bg-primary"
+            >
+              {label}
+            </a>
+          ))}
         </div>
-      </div>
+        <div className="col-start-2 row-start-1 flex items-center gap-1 sm:col-start-3">
+          <NotificationBell token={token} onNotificationClick={onNotificationClick} />
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  className="relative h-11 gap-1 px-2 text-muted-foreground after:absolute after:inset-x-2 after:bottom-1 after:h-0.5 after:rounded-full data-[current]:text-primary data-[current]:after:bg-primary"
+                  data-current={hasCurrentMenuLink || undefined}
+                />
+              }
+            >
+              <MenuIcon aria-hidden="true" className="sm:hidden" /> Menu
+              <ChevronDown aria-hidden="true" className="hidden sm:block" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              {isRecruiter ? (
+                <p className="px-2 py-1 text-xs text-muted-foreground">Recruiter account</p>
+              ) : (
+                candidateMenuLinks.map(({ href, label }) => (
+                  <Menu.LinkItem
+                    key={href}
+                    href={href}
+                    onClick={follow}
+                    closeOnClick
+                    aria-current={current(href)}
+                    className="flex min-h-11 cursor-pointer items-center rounded-md px-2 text-sm outline-hidden data-highlighted:bg-accent data-highlighted:text-accent-foreground [&[aria-current]]:font-semibold [&[aria-current]]:text-primary"
+                  >
+                    {label}
+                  </Menu.LinkItem>
+                ))
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={onLogout}
+                disabled={isLoggingOut}
+                className="min-h-11 cursor-pointer"
+              >
+                {isLoggingOut ? "Logging out…" : "Log out"}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </nav>
     </header>
   );
 }

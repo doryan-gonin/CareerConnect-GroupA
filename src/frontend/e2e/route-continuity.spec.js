@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { createUser, login } from "./helpers";
+import { createUser, login, selectNavMenuItem } from "./helpers";
 
 // Observe real Chromium transitions without replacing their execution or timing.
 async function observeTransitions(page) {
@@ -65,6 +65,7 @@ async function expectFade(page, count) {
 for (const viewport of [
   { width: 1280, height: 900 },
   { width: 390, height: 844 },
+  { width: 320, height: 720 },
 ]) {
   test(`shared nav, canvas and content-only fades at ${viewport.width}px`, async ({
     page,
@@ -98,11 +99,11 @@ for (const viewport of [
       await expect(banner).toHaveCount(1);
       const activeLink = nav.getByRole("link", { name: active, exact: true });
       await expect(activeLink).toHaveAttribute("aria-current", "page");
-      expect(await activeLink.evaluate((link) => getComputedStyle(link).backgroundColor)).not.toBe(
-        "rgba(0, 0, 0, 0)",
-      );
+      expect(
+        await activeLink.evaluate((link) => getComputedStyle(link, "::after").backgroundColor),
+      ).not.toBe("rgba(0, 0, 0, 0)");
       await expect(bell).toBeInViewport();
-      await expect(banner.getByRole("button", { name: "Log out" })).toBeInViewport();
+      await expect(banner.getByRole("button", { name: "Menu", exact: true })).toBeInViewport();
       expect(
         await banner.evaluate((header) => {
           const main = document.querySelector("main");
@@ -118,7 +119,7 @@ for (const viewport of [
       ).toEqual({ ...original, sameHeader: true, sameBell: true, overflow: false });
     }
 
-    await expectRoute("/dashboard", "Dashboard");
+    await expectRoute("/dashboard", "Dashboard", "CareerConnect dashboard");
     expect(await page.evaluate(() => window.routeTransitions)).toEqual([]);
     await page.getByRole("button", { name: "View analytics" }).click();
     await expectRoute("/analytics", "Analytics");
@@ -131,14 +132,58 @@ for (const viewport of [
     await expectRoute("/analytics", "Analytics");
     await page.goForward();
     await expectRoute("/jobs", "Browse jobs", "Browse Jobs");
-    await banner.getByRole("link", { name: "CareerConnect", exact: true }).click();
-    await expectRoute("/dashboard", "Dashboard");
+    await banner.getByRole("link", { name: "CareerConnect dashboard", exact: true }).click();
+    await expectRoute("/dashboard", "Dashboard", "CareerConnect dashboard");
     await expectFade(page, 3);
-    await banner.getByRole("button", { name: "Log out" }).click();
+    await selectNavMenuItem(page, "Log out");
     await expect(page).toHaveURL("/login");
     expect(await page.evaluate(() => window.routeTransitions.length)).toBe(3);
   });
 }
+
+test("compact menu supports keyboard, current location and native modified clicks", async ({
+  page,
+  request,
+  context,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await login(page, await createUser(request));
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  const trigger = nav.getByRole("button", { name: "Menu", exact: true });
+  await expect(nav.getByRole("link")).toHaveText(["CareerConnect", "Browse Jobs", "Analytics"]);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await trigger.focus();
+  await page.keyboard.press("ArrowDown");
+  const menu = page.getByRole("menu", { name: "Menu", exact: true });
+  const saved = menu.getByRole("menuitem", { name: "Saved Jobs", exact: true });
+  await expect(saved).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Interview Prep" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.press("ArrowDown");
+  const [newTab] = await Promise.all([
+    context.waitForEvent("page"),
+    saved.click({ modifiers: ["ControlOrMeta"] }),
+  ]);
+  await expect(newTab).toHaveURL("/saved");
+  await expect(page).toHaveURL("/dashboard");
+  await newTab.close();
+  if (await menu.isHidden()) await trigger.press("ArrowDown");
+  await saved.press("Enter");
+  await expect(page).toHaveURL("/saved");
+  await expect(trigger).toHaveAttribute("data-current", "true");
+  await trigger.press("ArrowDown");
+  await expect(saved).toHaveAttribute("aria-current", "page");
+  expect(
+    await menu.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth;
+    }),
+  ).toBe(true);
+});
 
 test("history restores scroll and signed-in root resolves to dashboard", async ({
   page,
