@@ -55,37 +55,22 @@ def get_or_create_profile(user_id: int, session: Session) -> Profile:
 def read_my_profile(current_user: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]):
     return get_or_create_profile(current_user.id, session)
 
-def format_user_display_name(user: User | None, profile: Profile | None) -> str | None:
-    if profile:
-        full_name = f"{profile.first_name} {profile.last_name}".strip()
-        if full_name:
-            return full_name
-    if user:
-        return str(user.email_address)
-    return None
-
-
 def get_recruiter_attribution_map(
     session: Session,
     recruiter_ids: set[int],
 ) -> dict[int, dict[str, str | None]]:
-    """Batch-load display name, company, and job title for a set of recruiter user IDs."""
+    """Batch-load attribution from public profile fields only."""
     if not recruiter_ids:
         return {}
-    users = session.exec(select(User).where(User.id.in_(recruiter_ids))).all()
     profiles = session.exec(select(Profile).where(Profile.user_id.in_(recruiter_ids))).all()
-    users_by_id = {u.id: u for u in users if u.id is not None}
-    profiles_by_user = {p.user_id: p for p in profiles}
-    result: dict[int, dict[str, str | None]] = {}
-    for uid in recruiter_ids:
-        user = users_by_id.get(uid)
-        profile = profiles_by_user.get(uid)
-        result[uid] = {
-            "name": format_user_display_name(user, profile),
-            "company": profile.company_name if profile and profile.company_name else None,
-            "title": profile.job_title if profile and profile.job_title else None,
+    return {
+        profile.user_id: {
+            "name": f"{profile.first_name} {profile.last_name}".strip() or None,
+            "company": profile.company_name or None,
+            "title": profile.job_title or None,
         }
-    return result
+        for profile in profiles
+    }
 
 
 # Update profile

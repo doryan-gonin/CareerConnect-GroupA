@@ -1,5 +1,7 @@
 """Applicant and recruiter API contracts for submitted applications."""
 
+import pytest
+
 from backend.models import ApplicationStatus
 
 
@@ -165,6 +167,38 @@ def test_apply_requires_own_resume_and_rejects_duplicates_and_cover_letters(
     ]
 
 
+@pytest.mark.parametrize("blank_profile", [False, True], ids=["no-profile", "blank-name"])
+def test_candidate_attribution_omits_recruiter_without_a_public_name(
+    client, candidate_application, login_headers, blank_profile
+):
+    recruiter = candidate_application["recruiter"]
+    recruiter_headers = login_headers(recruiter)
+    applicant_headers = login_headers(candidate_application["applicant"])
+    url = f"/api/applications/{candidate_application['application_id']}"
+
+    if blank_profile:
+        profile = client.put(
+            "/api/profiles/me",
+            json={"first_name": " ", "last_name": "\t"},
+            headers=recruiter_headers,
+        )
+        assert profile.status_code == 200
+
+    updated = client.patch(
+        f"{url}/status",
+        json={"status": ApplicationStatus.UNDER_REVIEW.value},
+        headers=recruiter_headers,
+    )
+    assert updated.status_code == 200
+
+    listed = client.get("/api/applications/me", headers=applicant_headers)
+    detail = client.get(url, headers=applicant_headers)
+    assert listed.status_code == detail.status_code == 200
+    for application in (listed.json()[0], detail.json()):
+        assert application["updated_by_id"] == recruiter["id"]
+        assert application["updated_by_name"] is None
+
+
 def test_status_update_records_and_exposes_recruiter_attribution(
     client, candidate_application, login_headers
 ):
@@ -174,18 +208,7 @@ def test_status_update_records_and_exposes_recruiter_attribution(
     recruiter_headers = login_headers(recruiter)
     applicant_headers = login_headers(applicant)
 
-    # Initial status update before recruiter sets profile name falls back to email.
-    first_patch = client.patch(
-        f"/api/applications/{app_id}/status",
-        json={"status": ApplicationStatus.UNDER_REVIEW.value},
-        headers=recruiter_headers,
-    )
-    assert first_patch.status_code == 200
-    assert first_patch.json()["updated_by_id"] == recruiter["id"]
-    assert first_patch.json()["updated_by_name"] == recruiter["email_address"]
-
-    # After recruiter updates their profile, application responses reflect their name/company/title.
-    client.put(
+    profile = client.put(
         "/api/profiles/me",
         json={
             "first_name": "Alex",
@@ -196,16 +219,18 @@ def test_status_update_records_and_exposes_recruiter_attribution(
         headers=recruiter_headers,
     )
 
-    second_patch = client.patch(
+    assert profile.status_code == 200
+
+    updated = client.patch(
         f"/api/applications/{app_id}/status",
         json={"status": ApplicationStatus.INTERVIEW.value},
         headers=recruiter_headers,
     )
-    assert second_patch.status_code == 200
-    assert second_patch.json()["updated_by_id"] == recruiter["id"]
-    assert second_patch.json()["updated_by_name"] == "Alex Rivera"
-    assert second_patch.json()["updated_by_company"] == "Summit Talent"
-    assert second_patch.json()["updated_by_title"] == "Hiring Manager"
+    assert updated.status_code == 200
+    assert updated.json()["updated_by_id"] == recruiter["id"]
+    assert updated.json()["updated_by_name"] == "Alex Rivera"
+    assert updated.json()["updated_by_company"] == "Summit Talent"
+    assert updated.json()["updated_by_title"] == "Hiring Manager"
 
     my_apps = client.get("/api/applications/me", headers=applicant_headers)
     assert my_apps.status_code == 200
