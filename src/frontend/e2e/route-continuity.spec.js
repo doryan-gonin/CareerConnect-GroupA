@@ -239,7 +239,13 @@ test("compact menu supports keyboard, current location and native modified click
   await expect(newTab).toHaveURL("/saved");
   await expect(page).toHaveURL("/dashboard");
   await newTab.close();
-  if (await menu.isHidden()) await trigger.press("ArrowDown");
+  await page.bringToFront();
+  // Returning focus from the new tab can close the menu after the tab closes.
+  // Explicitly start the same-tab keyboard path with a closed menu.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await trigger.press("ArrowDown");
+  await expect(saved).toBeFocused();
   await saved.press("Enter");
   await expect(page).toHaveURL("/saved");
   await expect(trigger).toHaveAttribute("data-current", "true");
