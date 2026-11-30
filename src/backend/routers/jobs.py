@@ -562,19 +562,19 @@ def update_job(
     now = utc_now()
     if "deadline" in update_data:
         normalized_deadline = normalize_deadline(update_data["deadline"])
-        if normalized_deadline is not None and as_utc(normalized_deadline) <= now:
+        if normalized_deadline == normalize_deadline(job.deadline):
+            del update_data["deadline"]
+        elif normalized_deadline is not None and normalized_deadline <= now:
             raise HTTPException(
                 status_code=422,
                 detail="Job deadline must be in the future.",
             )
-        update_data["deadline"] = normalized_deadline
+        else:
+            update_data["deadline"] = normalized_deadline
 
-    effective_is_active = update_data.get("is_active", job.is_active)
-    effective_deadline = (
-        update_data["deadline"] if "deadline" in update_data else job.deadline
-    )
+    effective_deadline = update_data.get("deadline", job.deadline)
     if (
-        effective_is_active
+        update_data.get("is_active") is True
         and effective_deadline is not None
         and as_utc(effective_deadline) <= now
     ):

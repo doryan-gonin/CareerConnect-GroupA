@@ -163,6 +163,7 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
           bash deploy/check-image.sh "$REGISTRY_IMAGE:$RELEASE_TAG"
           bash deploy/check-postgres.sh "$REGISTRY_IMAGE:$RELEASE_TAG"
+          bash deploy/check-postgres.sh "$REGISTRY_IMAGE:$RELEASE_TAG" --deadline-upgrade
 
       - name: Publish the verified image to GHCR
         id: publish

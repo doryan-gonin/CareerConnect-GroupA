@@ -10,6 +10,7 @@ from backend.models import (
     NotificationListResponse,
 )
 from backend.dependencies import get_current_user
+from backend.services.notification_service import public_reference_type
 
 router = APIRouter(tags=["Notifications"])
 
@@ -60,7 +61,7 @@ def get_my_notifications(
                 is_read=item.is_read,
                 created_at=item.created_at,
                 reference_id=item.reference_id,
-                reference_type=item.reference_type,
+                reference_type=public_reference_type(item),
             )
             for item in items
         ],
@@ -101,7 +102,7 @@ def mark_notification_as_read(
         is_read=notification.is_read,
         created_at=notification.created_at,
         reference_id=notification.reference_id,
-        reference_type=notification.reference_type,
+        reference_type=public_reference_type(notification),
     )
 
 
