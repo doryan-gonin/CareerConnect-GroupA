@@ -41,6 +41,7 @@ class TestNotificationTriggers:
         assert data["unread_count"] == 1
         assert data["notifications"][0]["notification_type"] == "status_update"
         assert "Under Review" in data["notifications"][0]["message"]
+        assert recruiter["email_address"] not in data["notifications"][0]["message"]
         assert data["notifications"][0]["reference_id"] == app_id
 
     def test_interview_invitation_notification(self, client, candidate_application):
@@ -53,6 +54,13 @@ class TestNotificationTriggers:
 
         recruiter_headers = {"Authorization": f"Bearer {recruiter_token}"}
         applicant_headers = {"Authorization": f"Bearer {applicant_token}"}
+
+        profile = client.put(
+            "/api/profiles/me",
+            json={"first_name": "Alex", "last_name": "Rivera"},
+            headers=recruiter_headers,
+        )
+        assert profile.status_code == 200
 
         # Recruiter invites to Interview
         interview_res = client.patch(
@@ -69,6 +77,8 @@ class TestNotificationTriggers:
         assert data["total_count"] == 1
         assert data["notifications"][0]["notification_type"] == "interview_invitation"
         assert "Interview Invitation" in data["notifications"][0]["title"]
+        assert "by Alex Rivera" in data["notifications"][0]["message"]
+        assert recruiter["email_address"] not in data["notifications"][0]["message"]
 
     def test_apply_job_triggers_recruiter_notification(
         self, client, recruiter_user, second_user, recruiter_job, login_headers
