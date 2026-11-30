@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, MapPin, X } from "lucide-react";
+import { ArrowUpDown, MapPin, X } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { CANONICAL_LOCATIONS } from "../constants/jobs";
 import type { ChangeEvent, KeyboardEvent } from "react";
@@ -251,10 +251,7 @@ export default function LocationAutocomplete({
           {/* Quick Tip Footer */}
           <div className="border-t border-gray-100 mt-1 px-2.5 py-1 text-[10px] text-gray-400 flex items-center justify-between">
             <span>
-              <span aria-hidden="true" className="mr-0.5 inline-flex align-text-bottom">
-                <ArrowUp className="size-2.5" />
-                <ArrowDown className="size-2.5" />
-              </span>
+              <ArrowUpDown aria-hidden="true" className="mr-0.5 inline-block size-2.5" />
               <span className="sr-only">Up and Down arrow keys </span>
               to navigate · Enter to select
             </span>
