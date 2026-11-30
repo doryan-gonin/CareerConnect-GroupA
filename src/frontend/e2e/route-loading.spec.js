@@ -10,17 +10,34 @@ async function delayResponses(page, urls) {
     release = resolve;
   });
   // Capture real API responses and hold only their delivery to the current page.
-  await page.route(urls, async (route) => {
-    const response = await route.fetch();
-    await gate;
-    // A route can unmount and abort a request before its held response is released.
+  const pending = new Set();
+  const handler = async (route) => {
+    const request = (async () => {
+      const response = await route.fetch();
+      await gate;
+      // A route can unmount and abort a request before its held response is released.
+      try {
+        await route.fulfill({ response });
+      } catch (error) {
+        if (!String(error).includes("Route is already handled")) throw error;
+      }
+    })();
+    pending.add(request);
     try {
-      await route.fulfill({ response });
-    } catch (error) {
-      if (!String(error).includes("Route is already handled")) throw error;
+      await request;
+    } finally {
+      pending.delete(request);
     }
-  });
-  return release;
+  };
+  await page.route(urls, handler);
+  return {
+    release,
+    async close() {
+      release();
+      await page.unroute(urls, handler);
+      await Promise.all(pending);
+    },
+  };
 }
 
 async function y(locator) {
@@ -44,7 +61,7 @@ for (const viewport of [
     await clearMotion(page);
     await login(page, await createUser(request));
     await page.getByRole("link", { name: "Analytics", exact: true }).click();
-    const release = await delayResponses(page, dashboardRequests);
+    const hold = await delayResponses(page, dashboardRequests);
     try {
       await page.getByRole("button", { name: "Back to dashboard", exact: true }).click();
       await expect(page.getByLabel("Loading profile")).toBeVisible();
@@ -53,7 +70,7 @@ for (const viewport of [
       const profile = page.getByRole("heading", { name: "Profile Information" });
       const apps = page.getByRole("heading", { name: "My Applications", exact: true });
       const initial = await Promise.all([y(dashboard), y(profile), y(apps)]);
-      release();
+      hold.release();
       await expect(page.getByText("No applications submitted yet.")).toBeVisible();
       await expect(page.getByText("No resumes uploaded yet.")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Work Experience" })).toBeVisible();
@@ -61,7 +78,7 @@ for (const viewport of [
       expect(loaded.slice(0, 2)).toEqual(initial.slice(0, 2));
       expect(Math.abs(loaded[2] - initial[2])).toBeLessThanOrEqual(16);
     } finally {
-      release();
+      await hold.close();
     }
   });
 
@@ -82,8 +99,8 @@ for (const viewport of [
       }),
     );
     await login(page, candidate);
-    const releaseResults = await delayResponses(page, /\/api\/jobs(?:\?|$)/);
-    const releaseBadges = await delayResponses(page, /\/api\/jobs\/saved(?:\?|$)/);
+    const results = await delayResponses(page, /\/api\/jobs(?:\?|$)/);
+    const badges = await delayResponses(page, /\/api\/jobs\/saved(?:\?|$)/);
     try {
       await page.getByRole("link", { name: "Browse Jobs", exact: true }).click();
       await expect(page.getByLabel("Loading jobs", { exact: true })).toBeVisible();
@@ -96,17 +113,16 @@ for (const viewport of [
       const response = page.waitForResponse((response) =>
         /\/api\/jobs(?:\?|$)/.test(response.url()),
       );
-      releaseResults();
+      results.release();
       await response;
       await expect(page.getByTestId("job-card")).toHaveCount(0);
-      releaseBadges();
+      badges.release();
       const card = page.getByTestId("job-card").filter({ hasText: job.title });
       await expect(card.getByText("Applied", { exact: true })).toBeVisible();
       expect(await Promise.all(landmarks.map(y))).toEqual(initial);
       await expect(page.getByRole("status").filter({ hasText: /jobs? found/ })).toHaveCount(1);
     } finally {
-      releaseResults();
-      releaseBadges();
+      await Promise.all([results.close(), badges.close()]);
     }
   });
 }
@@ -154,7 +170,7 @@ for (const target of ["dashboard", "jobs"]) {
 
     const endpoints = target === "jobs" ? jobRequests : dashboardRequests;
     for (const userTakesOver of [false, true]) {
-      const release = await delayResponses(page, endpoints);
+      const hold = await delayResponses(page, endpoints);
       try {
         await page.goBack();
         await expect(page).toHaveURL(`/${target}`);
@@ -166,15 +182,15 @@ for (const target of ["dashboard", "jobs"]) {
           await page.mouse.wheel(0, 100);
           await expectTop(100);
         }
-        release();
+        hold.release();
         await expect(loaded).toBeVisible();
         await expectTop(userTakesOver ? 100 : savedTop);
+        await hold.close();
         await page.goForward();
         await expect(analytics).toBeVisible();
         await expectTop(0);
       } finally {
-        release();
-        await page.unroute(endpoints);
+        await hold.close();
       }
     }
   });
