@@ -133,7 +133,7 @@ function SignupForm({ onSignedUp, onSwitchToLogin }: SignupFormProps) {
             event.preventDefault();
             onSwitchToLogin();
           }}
-          className="font-medium text-primary hover:underline cursor-pointer"
+          className="cursor-pointer font-medium text-primary underline underline-offset-3 hover:text-primary-hover focus-visible:focus-ring"
         >
           Log in
         </a>

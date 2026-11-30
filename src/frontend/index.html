@@ -11,9 +11,10 @@
         } catch {
           // Storage may be blocked or the preference may have been corrupted.
         }
-        const palette = ["plum", "harbor", "clay"].includes(saved?.palette)
+        // Retired or unknown palettes use the new default without resetting the mode.
+        const palette = ["juniper", "graphite", "brass"].includes(saved?.palette)
           ? saved.palette
-          : "plum";
+          : "juniper";
         const mode = ["light", "dark", "system"].includes(saved?.mode) ? saved.mode : "system";
         const root = document.documentElement;
         root.dataset.palette = palette;

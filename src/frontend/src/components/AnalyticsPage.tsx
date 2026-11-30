@@ -55,7 +55,7 @@ function SalaryDistribution({ data }: { data: SalaryDistributionResponse }) {
         >
           <div className="relative h-2 rounded-full bg-muted">
             <div
-              className="absolute h-2 rounded-full bg-primary/40"
+              className="absolute h-2 rounded-full border-2 border-input bg-card"
               style={{ left: `${bandStart}%`, width: `${bandEnd - bandStart}%` }}
             />
             <div

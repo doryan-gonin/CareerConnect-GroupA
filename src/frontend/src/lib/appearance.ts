@@ -1,7 +1,7 @@
 export const PALETTES = {
-  plum: "CareerConnect Plum",
-  harbor: "Harbor Blue",
-  clay: "Terracotta",
+  juniper: "Juniper",
+  graphite: "Slate Navy",
+  brass: "Brass",
 } as const;
 
 export const MODES = { light: "Light", dark: "Dark", system: "System" } as const;
@@ -25,7 +25,7 @@ export function isMode(value: unknown): value is Mode {
 }
 
 let preference: Preference = {
-  palette: isPalette(root.dataset.palette) ? root.dataset.palette : "plum",
+  palette: isPalette(root.dataset.palette) ? root.dataset.palette : "juniper",
   mode: isMode(root.dataset.appearanceMode) ? root.dataset.appearanceMode : "system",
 };
 let snapshot = { ...preference, persistenceFailed: false };

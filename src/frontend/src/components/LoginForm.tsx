@@ -91,7 +91,7 @@ function LoginForm({ successMessage = "", onLoggedIn, onSwitchToSignup }: LoginF
             event.preventDefault();
             onSwitchToSignup();
           }}
-          className="font-medium text-primary hover:underline cursor-pointer"
+          className="cursor-pointer font-medium text-primary underline underline-offset-3 hover:text-primary-hover focus-visible:focus-ring"
         >
           Sign up
         </a>

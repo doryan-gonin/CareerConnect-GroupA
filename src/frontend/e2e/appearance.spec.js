@@ -3,9 +3,9 @@ import { createJob, createUser, login } from "./helpers.js";
 
 const storageKey = "careerconnect.appearance.v1";
 const palettes = [
-  ["CareerConnect Plum", "plum"],
-  ["Harbor Blue", "harbor"],
-  ["Terracotta", "clay"],
+  ["Juniper", "juniper"],
+  ["Slate Navy", "graphite"],
+  ["Brass", "brass"],
 ];
 
 function picker(page) {
@@ -59,13 +59,22 @@ const textPairs = [
   ["foreground", "card"],
   ["foreground", "popover"],
   ["foreground", "secondary"],
+  ["foreground", "accent"],
+  ["foreground", "control"],
+  ["background", "foreground"], // Analytics tooltip uses inverse text.
   ["muted-foreground", "background"],
   ["muted-foreground", "card"],
   ["muted-foreground", "popover"],
   ["muted-foreground", "muted"],
+  ["muted-foreground", "control"],
+  ["muted-foreground", "accent"],
   ["primary", "background"],
   ["primary", "card"],
   ["primary", "accent"],
+  ["primary", "secondary"],
+  ["primary", "popover"],
+  ["primary-hover", "card"],
+  ["primary-hover", "muted"],
   ["primary-foreground", "primary"],
   ["primary-foreground", "primary-hover"],
   ["secondary-foreground", "secondary"],
@@ -85,12 +94,25 @@ const nonTextPairs = [
   ["ring", "background"],
   ["ring", "card"],
   ["ring", "popover"],
+  ["ring", "accent"],
+  ["ring", "secondary"],
+  ["ring", "control"],
   ["input", "control"],
   ["input", "popover"],
+  ["input", "accent"],
+  ["input", "card"],
+  ["input", "background"],
+  ["input", "muted"], // Salary range band edge against the rail.
+  ["primary", "muted"], // Average marker against the rail.
+  ["control-hover", "accent"],
+  ["chart-1", "card"],
+  ["primary-hover", "card"], // Hovered analytics bars use an opaque color, not alpha.
   ["selection-border", "secondary"],
   ["selection-border", "accent"],
   ["success-border", "success-surface"],
   ["destructive-border", "destructive-surface"],
+  ["destructive-border", "destructive-hover"],
+  ["success-border", "success-hover"],
 ];
 
 test("keyboard picker keeps palette and mode independent and follows the OS only in System", async ({
@@ -102,20 +124,20 @@ test("keyboard picker keeps palette and mode independent and follows the OS only
   const recruiter = await createUser(request, true);
   await createJob(request, recruiter, { title: "Appearance Test Engineer" });
   await login(page, candidate);
-  await expectAppearance(page, "plum", "system", "light");
+  await expectAppearance(page, "juniper", "system", "light");
 
   const trigger = page.getByRole("button", { name: "Appearance", exact: true });
   await trigger.focus();
   await page.keyboard.press("Enter");
-  await expect(option(page, "CareerConnect Plum")).toBeFocused();
+  await expect(option(page, "Juniper")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(option(page, "Harbor Blue")).toBeChecked();
-  await expectAppearance(page, "harbor", "system", "light");
+  await expect(option(page, "Slate Navy")).toBeChecked();
+  await expectAppearance(page, "graphite", "system", "light");
   await page.keyboard.press("Tab");
   await expect(option(page, "System")).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(option(page, "Dark")).toBeChecked();
-  await expectAppearance(page, "harbor", "dark", "dark");
+  await expectAppearance(page, "graphite", "dark", "dark");
   await page.keyboard.press("Escape");
   await expect(picker(page)).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -130,36 +152,36 @@ test("keyboard picker keeps palette and mode independent and follows the OS only
   await page.reload();
   await expect(page).toHaveURL(/\/jobs$/);
   await expect(page).toHaveTitle(title);
-  await expectAppearance(page, "harbor", "dark", "dark");
+  await expectAppearance(page, "graphite", "dark", "dark");
 
   await openPicker(page);
-  await choose(page, "Terracotta");
-  await expectAppearance(page, "clay", "dark", "dark");
+  await choose(page, "Brass");
+  await expectAppearance(page, "brass", "dark", "dark");
   await choose(page, "Light");
   await page.emulateMedia({ colorScheme: "dark" });
-  await expectAppearance(page, "clay", "light", "light");
+  await expectAppearance(page, "brass", "light", "light");
   await choose(page, "System");
-  await expectAppearance(page, "clay", "system", "dark");
+  await expectAppearance(page, "brass", "system", "dark");
   await page.emulateMedia({ colorScheme: "light" });
-  await expectAppearance(page, "clay", "system", "light");
+  await expectAppearance(page, "brass", "system", "light");
   await picker(page).getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page).toHaveURL(/\/login$/);
-  await expectAppearance(page, "clay", "system", "light");
+  await expectAppearance(page, "brass", "system", "light");
 });
 
 test("saved palette and mode color the canvas without the application module", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(
     ({ key }) => {
-      localStorage.setItem(key, JSON.stringify({ palette: "harbor", mode: "dark" }));
+      localStorage.setItem(key, JSON.stringify({ palette: "graphite", mode: "dark" }));
     },
     { key: storageKey },
   );
   await page.route("**/src/main.tsx", (route) => route.abort());
   await page.goto("/login");
-  await expectAppearance(page, "harbor", "dark", "dark");
-  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(15, 27, 41)");
+  await expectAppearance(page, "graphite", "dark", "dark");
+  await expect(page.locator("html")).toHaveCSS("background-color", "rgb(23, 27, 33)");
   await expect(page.locator("#root")).toBeEmpty();
 });
 
@@ -177,18 +199,18 @@ test("blocked storage leaves a usable per-page appearance and reset on reload", 
     });
   });
   await page.goto("/login");
-  await expectAppearance(page, "plum", "system", "dark");
+  await expectAppearance(page, "juniper", "system", "dark");
   await openPicker(page);
-  await choose(page, "Harbor Blue");
+  await choose(page, "Slate Navy");
   await choose(page, "Light");
-  await expectAppearance(page, "harbor", "light", "light");
+  await expectAppearance(page, "graphite", "light", "light");
   await expect(picker(page).getByRole("status")).toContainText("until you reload");
   await picker(page).getByRole("button", { name: "Done" }).click();
   await page.getByRole("link", { name: "Sign up", exact: true }).click();
   await expect(page).toHaveURL(/\/signup$/);
-  await expectAppearance(page, "harbor", "light", "light");
+  await expectAppearance(page, "graphite", "light", "light");
   await page.reload();
-  await expectAppearance(page, "plum", "system", "dark");
+  await expectAppearance(page, "juniper", "system", "dark");
   await expect(page.getByRole("button", { name: "Appearance" })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -202,7 +224,7 @@ test("invalid saved values fall back individually", async ({ page }) => {
     { key: storageKey },
   );
   await page.goto("/login");
-  await expectAppearance(page, "plum", "light", "light");
+  await expectAppearance(page, "juniper", "light", "light");
 });
 
 test("malformed JSON falls back to device settings", async ({ page }) => {
@@ -211,8 +233,33 @@ test("malformed JSON falls back to device settings", async ({ page }) => {
     key: storageKey,
   });
   await page.goto("/login");
-  await expectAppearance(page, "plum", "system", "dark");
+  await expectAppearance(page, "juniper", "system", "dark");
 });
+
+for (const mode of ["light", "dark", "system"]) {
+  test(`retired Plum falls back before paint and preserves ${mode}`, async ({ page }) => {
+    const scheme = mode === "light" ? "light" : "dark";
+    await page.emulateMedia({ colorScheme: mode === "dark" ? "light" : "dark" });
+    await page.addInitScript(
+      ({ key, mode }) => localStorage.setItem(key, JSON.stringify({ palette: "plum", mode })),
+      { key: storageKey, mode },
+    );
+    const stopApp = (route) => route.abort();
+    await page.route("**/src/main.tsx", stopApp);
+    await page.goto("/login");
+    await expectAppearance(page, "juniper", mode, scheme);
+    await expect(page.locator("html")).toHaveCSS(
+      "background-color",
+      scheme === "dark" ? "rgb(20, 26, 24)" : "rgb(238, 241, 240)",
+    );
+    await page.unroute("**/src/main.tsx", stopApp);
+    await page.reload();
+    await openPicker(page);
+    await expect(picker(page).getByRole("radio", { name: /plum/i })).toHaveCount(0);
+    await expect(option(page, "Juniper")).toBeChecked();
+    await expect(option(page, mode[0].toUpperCase() + mode.slice(1))).toBeChecked();
+  });
+}
 
 test("all six palette/mode variants have contrast and a usable picker at 320 px", async ({
   page,
