@@ -13,6 +13,7 @@ from backend.models import (
     SavedJobListResponse,
 )
 from backend.dependencies import get_current_applicant
+from backend.services.deadline_service import is_job_expired
 
 router = APIRouter(tags=["Saved Jobs"])
 
@@ -68,7 +69,7 @@ def save_job(
 ):
     """Bookmark an active job posting for the current user."""
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_active or is_job_expired(job):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job posting not found.",
