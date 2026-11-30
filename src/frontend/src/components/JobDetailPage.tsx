@@ -21,6 +21,7 @@ type Props = {
   isApplying?: boolean;
   onApply?: () => void;
   onBackToPosting?: () => void;
+  onViewApplications?: () => void;
   isRecruiter?: boolean;
 };
 
@@ -73,6 +74,7 @@ function JobDetailPage({
   isApplying = false,
   onApply,
   onBackToPosting,
+  onViewApplications,
   isRecruiter = false,
 }: Props) {
   const [jobState, setJobState] = useState<JobState>({
@@ -180,9 +182,11 @@ function JobDetailPage({
         </Alert>
       ) : job && isApplying ? (
         <ApplicationForm
+          key={job.id}
           token={token}
           job={job}
           onBack={onBackToPosting ?? (() => undefined)}
+          onViewApplications={onViewApplications}
           onSubmitApplication={handleSubmitApplication}
         />
       ) : job ? (

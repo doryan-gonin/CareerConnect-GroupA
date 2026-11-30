@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
 import type { ProfileLinkInput } from "../api/types";
+import type { ZodIssue } from "zod";
 import {
   ProfileEducationFields,
   ProfileExperienceFields,
@@ -21,6 +22,7 @@ function SnapshotList<T>({
   rows,
   onChange,
   initialValue,
+  issues,
   fields,
 }: {
   title: string;
@@ -28,7 +30,8 @@ function SnapshotList<T>({
   rows: DraftRow<T>[];
   onChange: (rows: DraftRow<T>[]) => void;
   initialValue: T;
-  fields: (value: T, onChange: (next: T) => void) => ReactNode;
+  issues?: ZodIssue[];
+  fields: (value: T, onChange: (next: T) => void, errors: Record<string, string>) => ReactNode;
 }) {
   const nextId = useRef(0);
   return (
@@ -46,27 +49,42 @@ function SnapshotList<T>({
           Add {itemName}
         </Button>
       </div>
-      {rows.map((row, index) => (
-        <fieldset key={row.id} className="rounded-md border bg-muted/30 p-3">
-          <legend className="px-1 text-sm font-medium">
-            {index + 1}. {itemName}
-          </legend>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {fields(row.value, (value) =>
-              onChange(rows.map((item) => (item.id === row.id ? { ...item, value } : item))),
-            )}
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="mt-2 text-destructive"
-            onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
-          >
-            Remove {itemName}
-          </Button>
-        </fieldset>
-      ))}
+      {rows.map((row, index) => {
+        const errors: Record<string, string> = {};
+        for (const {
+          path: [, rowIndex, field],
+          message,
+        } of issues ?? []) {
+          if (rowIndex === index && typeof field === "string") {
+            errors[field] ??=
+              field === "url" ? "Enter a URL starting with https:// or http://." : message;
+          }
+        }
+        return (
+          <fieldset key={row.id} className="rounded-md border bg-muted/30 p-3">
+            <legend className="px-1 text-sm font-medium">
+              {index + 1}. {itemName}
+            </legend>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {fields(
+                row.value,
+                (value) =>
+                  onChange(rows.map((item) => (item.id === row.id ? { ...item, value } : item))),
+                errors,
+              )}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="mt-2 text-destructive"
+              onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+            >
+              Remove {itemName}
+            </Button>
+          </fieldset>
+        );
+      })}
     </section>
   );
 }
@@ -77,16 +95,18 @@ export default function ApplicationProfileDetails({
   draft,
   onChange,
   disabled,
+  issues,
 }: {
   draft: ApplicationProfileDraft;
   onChange: (draft: ApplicationProfileDraft) => void;
   disabled: boolean;
+  issues?: ZodIssue[];
 }) {
   return (
-    <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-4">
-      <legend className="mb-2 text-lg font-medium">Profile Details for This Application</legend>
+    <fieldset data-application-profile disabled={disabled} className="flex min-w-0 flex-col gap-4">
+      <legend className="mb-2 text-lg font-medium">3. Review Optional Profile Details</legend>
       <p className="text-sm text-muted-foreground">
-        Autofilled from your profile. Changes here only apply to this application.
+        These details come from your profile. Changes here are sent with this application only.
       </p>
       <SnapshotList
         title="Professional Links"
@@ -94,7 +114,10 @@ export default function ApplicationProfileDetails({
         rows={draft.links}
         initialValue={EMPTY_PROFILE_LINK}
         onChange={(links) => onChange({ ...draft, links })}
-        fields={(value, onChange) => <ProfileLinkFields value={value} onChange={onChange} />}
+        issues={issues?.filter((issue) => issue.path[0] === "links")}
+        fields={(value, onChange, errors) => (
+          <ProfileLinkFields value={value} onChange={onChange} errors={errors} />
+        )}
       />
       <SnapshotList
         title="Languages"
@@ -102,7 +125,10 @@ export default function ApplicationProfileDetails({
         rows={draft.languages}
         initialValue={EMPTY_PROFILE_LANGUAGE}
         onChange={(languages) => onChange({ ...draft, languages })}
-        fields={(value, onChange) => <ProfileLanguageFields value={value} onChange={onChange} />}
+        issues={issues?.filter((issue) => issue.path[0] === "languages")}
+        fields={(value, onChange, errors) => (
+          <ProfileLanguageFields value={value} onChange={onChange} errors={errors} />
+        )}
       />
       <SnapshotList
         title="Education & Diplomas"
@@ -110,7 +136,10 @@ export default function ApplicationProfileDetails({
         rows={draft.education}
         initialValue={EMPTY_PROFILE_EDUCATION}
         onChange={(education) => onChange({ ...draft, education })}
-        fields={(value, onChange) => <ProfileEducationFields value={value} onChange={onChange} />}
+        issues={issues?.filter((issue) => issue.path[0] === "education")}
+        fields={(value, onChange, errors) => (
+          <ProfileEducationFields value={value} onChange={onChange} errors={errors} />
+        )}
       />
       <SnapshotList
         title="Work Experience"
@@ -118,7 +147,10 @@ export default function ApplicationProfileDetails({
         rows={draft.experience}
         initialValue={EMPTY_PROFILE_EXPERIENCE}
         onChange={(experience) => onChange({ ...draft, experience })}
-        fields={(value, onChange) => <ProfileExperienceFields value={value} onChange={onChange} />}
+        issues={issues?.filter((issue) => issue.path[0] === "experience")}
+        fields={(value, onChange, errors) => (
+          <ProfileExperienceFields value={value} onChange={onChange} errors={errors} />
+        )}
       />
     </fieldset>
   );

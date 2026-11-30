@@ -328,6 +328,7 @@ function App(): ReactNode {
           isApplying={!isRecruiter && applying}
           onApply={isRecruiter ? undefined : () => openApplication(jobId)}
           onBackToPosting={() => navigate(`/jobs/${jobId}`)}
+          onViewApplications={() => navigate("/dashboard")}
           onNavigateJobs={() => navigate("/jobs")}
           isRecruiter={isRecruiter}
         />
