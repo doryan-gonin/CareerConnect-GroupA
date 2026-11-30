@@ -62,7 +62,7 @@ export default function JobSearchPreview({
             <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">{job.company_name}</p>
           </div>
           {!isRecruiter && (
-            <div className="shrink-0 [&_button]:size-11 [&_button]:focus-visible:ring-purple-700/45">
+            <div className="shrink-0 [&_button]:size-11">
               <SavedJobButton isSaved={isSaved} isPending={isPending} onToggle={onToggleSaved} />
             </div>
           )}
@@ -73,7 +73,7 @@ export default function JobSearchPreview({
               type="button"
               onClick={() => onApplyJob?.(job.id)}
               disabled={Boolean(applicationStatus)}
-              className="h-11 bg-purple-700 px-4 text-white hover:bg-purple-800 focus-visible:ring-purple-700/35"
+              className="h-11 px-4"
             >
               {applicationStatus ? "Already applied" : "Apply"}
             </Button>
@@ -82,7 +82,7 @@ export default function JobSearchPreview({
             variant="outline"
             nativeButton={false}
             role="link"
-            className="h-11 px-3 focus-visible:ring-purple-700/35"
+            className="h-11 px-3"
             render={
               <a
                 href={`/jobs/${job.id}`}

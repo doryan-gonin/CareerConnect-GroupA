@@ -33,6 +33,28 @@ test("candidate searches, opens posting, submits resume and sees duplicate prote
   await expect(page.getByText(job.title, { exact: true })).toBeVisible();
 });
 
+test("posting and application navigation fits a phone without clipping actions", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const job = await createJob(request, await createUser(request, true));
+  await login(page, await createUser(request));
+
+  for (const [path, heading] of [
+    [`/jobs/${job.id}`, job.title],
+    [`/jobs/${job.id}/apply`, "Submit Your Application"],
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("link", { name: "Browse Jobs" })).toBeInViewport();
+    await expect(header.getByRole("link", { name: "Dashboard" })).toBeInViewport();
+    await expect(header.getByRole("button", { name: "Log out" })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  }
+});
+
 test("search gives meaningful empty results and reset restores jobs", async ({ page, request }) => {
   await createJob(request, await createUser(request, true));
   await login(page, await createUser(request));

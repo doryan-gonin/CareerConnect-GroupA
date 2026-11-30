@@ -171,7 +171,7 @@ export default function LocationAutocomplete({
           aria-autocomplete="list"
           aria-expanded={isOpen}
           aria-controls={`${id}-suggestions`}
-          className={`w-full bg-white pr-8 text-sm ${compact ? "px-3 py-1.5" : "px-3 py-2"}`}
+          className={`w-full pr-8 text-sm ${compact ? "px-3 py-1.5" : "px-3 py-2"}`}
         />
 
         {value && (

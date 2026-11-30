@@ -147,7 +147,7 @@ function JobDetailPage({
   return (
     <div className="min-h-screen bg-muted/30 text-foreground">
       <header className="border-b bg-background">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2.5">
             <a
               href="/dashboard"
@@ -163,7 +163,7 @@ function JobDetailPage({
             </a>
             {isRecruiter && <Badge variant="secondary">Recruiter</Badge>}
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {onNavigateJobs && (
               <a
                 href="/jobs"
