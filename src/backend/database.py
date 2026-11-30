@@ -59,6 +59,12 @@ def init_db(target_engine: Engine | None = None):
             "ALTER TABLE job ADD COLUMN deadline DATETIME",
             "CREATE INDEX IF NOT EXISTS ix_job_deadline ON job (deadline)",
             "ALTER TABLE savedjob ADD COLUMN deadline_notified_for DATETIME",
+            "ALTER TABLE profile ADD COLUMN company_name VARCHAR",
+            "ALTER TABLE profile ADD COLUMN job_title VARCHAR",
+            "ALTER TABLE profile ADD COLUMN location VARCHAR",
+            "ALTER TABLE profile ADD COLUMN bio VARCHAR",
+            "ALTER TABLE application ADD COLUMN updated_by_id INTEGER REFERENCES user(id)",
+            "CREATE INDEX IF NOT EXISTS ix_application_updated_by_id ON application (updated_by_id)",
         ):
             try:
                 session.exec(text(statement))
