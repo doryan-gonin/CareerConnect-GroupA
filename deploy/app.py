@@ -105,4 +105,7 @@ async def app(scope: Scope, receive: Receive, send: Send) -> None:
             else:
                 response = Response(status_code=exc.status_code, headers=exc.headers)
 
+    if response.media_type == "text/html":
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+
     await response(scope, receive, send)

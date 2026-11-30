@@ -13,6 +13,8 @@ GitHub Actions runs `Backend` and `Frontend` on pushes and PRs. The `Release ima
 
 Shipyard checks each branch head roughly every five minutes. It pulls the digest from the successful `Shipyard PostgreSQL image …` step for that exact push, verifies the revision label, and validates the prepared schema with the runtime role before replacing the app. The runtime does not perform DDL. Reconcile then checks PostgreSQL, the browser entrypoint and the API. On failure it backs off for 20 minutes and can only roll back the image to a previously recorded PostgreSQL release. Require `Backend`, `Frontend` and `Release image` on both branches; treat anyone who can push to them as a deployer.
 
+The app sends `Cache-Control: no-cache, no-store, must-revalidate` with the HTML entrypoint and SPA routes, so browsers fetch the current page after a deployment without an operator clearing a cache. If an edge proxy is explicitly configured to cache HTML, configure it to respect this header or bypass its cache for HTML.
+
 The first successful branch push creates the GHCR package (private by default). The owner can make it public or grant a dedicated Shipyard account read access. For a private package, use `sudo docker login ghcr.io --username <account> --password-stdin` with a `read:packages` PAT. Do not put the token in command arguments or GitHub Actions secrets. The image contains source and built assets, not credentials or data.
 
 ## Edge network and routing

@@ -6,6 +6,7 @@ from threading import Event
 from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from starlette import staticfiles
 
@@ -117,6 +118,19 @@ def test_shipyard_requires_explicit_opt_in_and_valid_schema(shipyard_app, monkey
     validate.assert_called_once()
     sweep.assert_not_called()
     main.init_db.assert_not_called()
+
+
+def test_spa_html_responses_are_not_cached(shipyard_app, tmp_path, monkeypatch):
+    (tmp_path / "index.html").write_text("<html><div id=\"root\"></div></html>")
+    monkeypatch.setattr(
+        shipyard_app, "_web", staticfiles.StaticFiles(directory=tmp_path, html=True)
+    )
+
+    client = TestClient(shipyard_app.app)
+    for path in ("/", "/jobs"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-cache, no-store, must-revalidate"
 
 
 def test_scheduler_retries_after_a_failed_sweep(monkeypatch, caplog):
