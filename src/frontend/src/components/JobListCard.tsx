@@ -47,7 +47,7 @@ export default function JobListCard({
         <p className="mt-0.5 text-sm wrap-anywhere text-muted-foreground">{job.company_name}</p>
       </div>
       {!isRecruiter && (
-        <div className="absolute top-3 right-3 [&_button]:size-11 [&_button]:focus-visible:ring-purple-700/45">
+        <div className="absolute top-3 right-3 [&_button]:size-11">
           <SavedJobButton isSaved={isSaved} isPending={isPending} onToggle={onToggleSaved} />
         </div>
       )}
@@ -62,7 +62,7 @@ export default function JobListCard({
       {(job.ai_suggested || applicationStatus) && (
         <div className="flex flex-wrap items-center gap-2">
           {job.ai_suggested && (
-            <Badge variant="secondary" className="bg-purple-100 text-purple-900">
+            <Badge variant="secondary">
               <Sparkles aria-hidden="true" /> AI suggested
             </Badge>
           )}

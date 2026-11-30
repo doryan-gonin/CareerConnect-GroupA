@@ -78,16 +78,16 @@ export default function ResumeViewerModal({
         showCloseButton={false}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-gray-200 bg-gray-50 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b bg-muted px-5 py-3.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="text-lg" aria-hidden="true">
               📄
             </span>
             <div className="min-w-0">
-              <DialogTitle className="truncate text-sm font-semibold text-gray-900">
+              <DialogTitle className="truncate text-sm">
                 {applicantName ? `Resume — ${applicantName}` : "Resume Viewer"}
               </DialogTitle>
-              {resumeName && <p className="truncate text-xs text-gray-500">{resumeName}</p>}
+              {resumeName && <p className="truncate text-xs text-muted-foreground">{resumeName}</p>}
               <DialogDescription className="sr-only">
                 Preview and download the selected resume.
               </DialogDescription>
@@ -130,9 +130,9 @@ export default function ResumeViewerModal({
         </div>
 
         {/* Viewer Body */}
-        <div className="relative flex flex-1 items-center justify-center bg-gray-100 overflow-hidden">
+        <div className="relative flex flex-1 items-center justify-center bg-muted overflow-hidden">
           {isLoading && (
-            <div className="flex flex-col items-center gap-2 text-sm text-gray-600">
+            <div className="flex flex-col items-center gap-2 text-sm text-muted-foreground">
               <Spinner />
               <span>Loading resume…</span>
             </div>

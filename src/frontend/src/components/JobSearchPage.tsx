@@ -223,7 +223,7 @@ function JobSearchPage({
                   <Button
                     type="button"
                     variant="outline"
-                    className="mt-2 min-h-11 focus-visible:ring-purple-700/35"
+                    className="mt-2 min-h-11"
                     onClick={handleRetry}
                   >
                     Try again
@@ -276,7 +276,7 @@ function JobSearchPage({
                         type="button"
                         variant="outline"
                         aria-disabled={data.page <= 1}
-                        className="h-11 aria-disabled:opacity-50 focus-visible:ring-purple-700/35"
+                        className="h-11"
                         onClick={() => {
                           if (data.page > 1) changePage(data.page - 1);
                         }}
@@ -299,7 +299,7 @@ function JobSearchPage({
                             variant="outline"
                             aria-label={`Page ${page}`}
                             aria-current={data.page === page ? "page" : undefined}
-                            className="size-11 p-0 tabular-nums aria-[current=page]:border-purple-500 aria-[current=page]:bg-purple-100 aria-[current=page]:text-purple-950 focus-visible:ring-purple-700/35"
+                            className="size-11 p-0 tabular-nums aria-[current=page]:border-selection-border aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
                             onClick={() => {
                               if (page !== data.page) changePage(page);
                             }}
@@ -312,7 +312,7 @@ function JobSearchPage({
                         type="button"
                         variant="outline"
                         aria-disabled={data.page >= data.total_pages}
-                        className="h-11 aria-disabled:opacity-50 focus-visible:ring-purple-700/35"
+                        className="h-11"
                         onClick={() => {
                           if (data.page < data.total_pages) changePage(data.page + 1);
                         }}
@@ -347,7 +347,7 @@ function JobSearchPage({
               <Button
                 type="button"
                 variant="ghost"
-                className="mb-3 min-h-11 text-purple-800 hover:bg-purple-50 focus-visible:ring-purple-700/35 lg:hidden"
+                className="mb-3 min-h-11 text-primary lg:hidden"
                 onClick={handleBackToResults}
               >
                 <ArrowLeft aria-hidden="true" /> Back to results

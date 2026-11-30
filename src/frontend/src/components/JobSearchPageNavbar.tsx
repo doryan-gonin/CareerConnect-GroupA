@@ -47,10 +47,7 @@ function FilterSelect({
         }}
         modal={false}
       >
-        <SelectTrigger
-          aria-label={label}
-          className="w-full min-w-0 border-border bg-background hover:border-purple-400 focus-visible:border-purple-700 focus-visible:ring-purple-700/35 data-[size=default]:h-11"
-        >
+        <SelectTrigger aria-label={label} className="w-full min-w-0 data-[size=default]:h-11">
           <SelectValue className="min-w-0" />
         </SelectTrigger>
         <SelectContent align="start" alignItemWithTrigger={false} className="min-w-56">
@@ -122,7 +119,7 @@ function JobSearchPageNavbar({
   }
 
   const suggestionsOn = filters.aiSuggested || filters.sort === "Best AI match";
-  const linkClasses = "min-h-9 px-1 sm:px-2.5 focus-visible:ring-purple-700/35";
+  const linkClasses = "min-h-9 px-1 sm:px-2.5";
 
   return (
     <header className="border-b bg-background">
@@ -199,7 +196,7 @@ function JobSearchPageNavbar({
           <Button
             variant="outline"
             size="sm"
-            className="min-h-9 focus-visible:ring-purple-700/35"
+            className="min-h-9"
             onClick={onLogout}
             disabled={isLoggingOut}
           >
@@ -231,7 +228,7 @@ function JobSearchPageNavbar({
                   placeholder="Describe the job you want"
                   value={filters.keyword}
                   onChange={(event) => setFilters({ ...filters, keyword: event.target.value })}
-                  className="h-11 bg-background text-base placeholder:text-muted-foreground focus-visible:border-purple-700 focus-visible:ring-purple-700/35 sm:text-sm"
+                  className="h-11 text-base sm:text-sm"
                 />
               </div>
               <div className="grid min-w-0 gap-1.5">
@@ -246,13 +243,10 @@ function JobSearchPageNavbar({
                   onSelect={(location) => search({ ...filters, location })}
                   placeholder="City, province, or remote"
                   compact
-                  className="min-w-0 [&_input]:h-11 [&_input]:text-base sm:[&_input]:text-sm [&_input]:placeholder:text-muted-foreground [&_input]:focus-visible:border-purple-700 [&_input]:focus-visible:ring-purple-700/35"
+                  className="min-w-0 [&_input]:h-11 [&_input]:text-base sm:[&_input]:text-sm"
                 />
               </div>
-              <Button
-                type="submit"
-                className="h-11 bg-purple-700 px-5 text-white hover:bg-purple-800 focus-visible:ring-purple-700/35"
-              >
+              <Button type="submit" className="h-11 px-5">
                 <Search aria-hidden="true" /> Search
               </Button>
             </div>
@@ -305,7 +299,7 @@ function JobSearchPageNavbar({
                         !suggestionsOn,
                       )
                     }
-                    className="h-11 px-3 focus-visible:ring-purple-700/35 aria-pressed:border-purple-500 aria-pressed:bg-purple-100 aria-pressed:text-purple-900"
+                    className="h-11 px-3"
                   >
                     <Sparkles aria-hidden="true" /> AI suggested
                   </Button>
@@ -317,7 +311,7 @@ function JobSearchPageNavbar({
                     setFilters(defaults);
                     onReset();
                   }}
-                  className="h-11 px-3 hover:bg-purple-100 focus-visible:ring-purple-700/35"
+                  className="h-11 px-3"
                 >
                   Reset
                 </Button>
