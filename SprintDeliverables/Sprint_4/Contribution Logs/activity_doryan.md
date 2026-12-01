@@ -4,7 +4,7 @@
 * **Role**: ScrumMaster - Documentation - Acceptance & Unit Testing - Backend - Deployment
 * **Project**: CareerConnect (SOEN 341 - Fall 2026)
 * **Sprint**: Sprint 4
-* **Time Spent**: ~18 hours
+* **Time Spent**: ~18.5 hours
 
 ---
 
@@ -40,3 +40,5 @@
 | **28** | Local Postgres dump for demo db & versioning issues   | 1.5 hr     |                  |               |            | 30/11/26      |
 | **29** | Sprint 4 report finalization                          | 1 hr       |                  |               |            | 30/11/26      |
 | **30** | Project board cleanup                                 | 10 min     |                  |               |            | 30/11/26      |
+| **31** | PR Review (#322)                                      | 10 min     |                  | #322        |            | 30/11/26      |
+| **32** | PR Review (#323-#325)                                 | 15 min     |                  | #323 to #325     |            | 30/11/26      |
