@@ -1,4 +1,4 @@
-# Sprint 3 Contribution Log: Armin Mohebbipour
+# Sprint 3 Contribution Log: Eko Candys
 
 * **Role**: Frontend
 * **Project**: CareerConnect (SOEN 341 - Fall 2026)
