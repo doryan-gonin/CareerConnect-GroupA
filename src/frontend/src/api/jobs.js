@@ -94,7 +94,20 @@ export async function recordJobView(token, jobId) {
   }
 }
 
-export async function applyToJob(token, jobId, { resumeId, coverLetter } = {}) {
+export async function applyToJob(
+  token,
+  jobId,
+  { resumeId, coverLetter, links, languages, education, experience } = {}
+) {
+  const payload = {
+    resume_id: resumeId ?? null,
+    cover_letter: coverLetter ?? null,
+  }
+  if (links !== undefined) payload.links = links
+  if (languages !== undefined) payload.languages = languages
+  if (education !== undefined) payload.education = education
+  if (experience !== undefined) payload.experience = experience
+
   let response
   try {
     response = await fetch(`${API_BASE_URL}/api/jobs/${jobId}/apply`, {
@@ -103,10 +116,7 @@ export async function applyToJob(token, jobId, { resumeId, coverLetter } = {}) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({
-        resume_id: resumeId ?? null,
-        cover_letter: coverLetter ?? null,
-      }),
+      body: JSON.stringify(payload),
     })
   } catch {
     throw new Error('Could not reach the server. Is the backend running?')
@@ -125,11 +135,14 @@ export async function applyToJob(token, jobId, { resumeId, coverLetter } = {}) {
 
   return body
 }
-export async function getMyJobs(token) {
+export async function getMyJobs(token, sortBy) {
   let response
+  const params = new URLSearchParams()
+  if (sortBy) params.set('sort_by', sortBy)
+  const queryString = params.toString()
 
   try {
-    response = await fetch(`${API_BASE_URL}/api/jobs/mine`, {
+    response = await fetch(`${API_BASE_URL}/api/jobs/mine${queryString ? `?${queryString}` : ''}`, {
       headers: {
         Authorization: `Bearer ${token}`,
       },

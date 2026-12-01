@@ -41,6 +41,7 @@ class TestNotificationTriggers:
         assert data["unread_count"] == 1
         assert data["notifications"][0]["notification_type"] == "status_update"
         assert "Under Review" in data["notifications"][0]["message"]
+        assert recruiter["email_address"] not in data["notifications"][0]["message"]
         assert data["notifications"][0]["reference_id"] == app_id
 
     def test_interview_invitation_notification(self, client, candidate_application):
@@ -53,6 +54,13 @@ class TestNotificationTriggers:
 
         recruiter_headers = {"Authorization": f"Bearer {recruiter_token}"}
         applicant_headers = {"Authorization": f"Bearer {applicant_token}"}
+
+        profile = client.put(
+            "/api/profiles/me",
+            json={"first_name": "Alex", "last_name": "Rivera"},
+            headers=recruiter_headers,
+        )
+        assert profile.status_code == 200
 
         # Recruiter invites to Interview
         interview_res = client.patch(
@@ -69,17 +77,15 @@ class TestNotificationTriggers:
         assert data["total_count"] == 1
         assert data["notifications"][0]["notification_type"] == "interview_invitation"
         assert "Interview Invitation" in data["notifications"][0]["title"]
+        assert "by Alex Rivera" in data["notifications"][0]["message"]
+        assert recruiter["email_address"] not in data["notifications"][0]["message"]
 
-    def test_apply_job_triggers_recruiter_notification(self, client, test_user, second_user, test_jobs):
-        recruiter = test_user
-        applicant = second_user
-        job = test_jobs[1]
-
-        recruiter_token = login_and_get_token(client, recruiter["email_address"], recruiter["password"])
-        applicant_token = login_and_get_token(client, applicant["email_address"], applicant["password"])
-
-        recruiter_headers = {"Authorization": f"Bearer {recruiter_token}"}
-        applicant_headers = {"Authorization": f"Bearer {applicant_token}"}
+    def test_apply_job_triggers_recruiter_notification(
+        self, client, recruiter_user, second_user, recruiter_job, login_headers
+    ):
+        recruiter_headers = login_headers(recruiter_user)
+        applicant_headers = login_headers(second_user)
+        apply_url = f"/api/jobs/{recruiter_job['id']}/apply"
 
         # Upload a resume for applicant
         dummy_pdf = b"%PDF-1.4 test resume"
@@ -91,13 +97,11 @@ class TestNotificationTriggers:
         assert upload_res.status_code == 201
         resume_id = upload_res.json()["id"]
 
-        # Applicant applies to job
-        apply_res = client.post(
-            f"/api/jobs/{job.id}/apply",
-            json={"resume_id": resume_id},
-            headers=applicant_headers,
-        )
+        # Retrying the submission must not enqueue another notification.
+        payload = {"resume_id": resume_id}
+        apply_res = client.post(apply_url, json=payload, headers=applicant_headers)
         assert apply_res.status_code == 201
+        assert client.post(apply_url, json=payload, headers=applicant_headers).status_code == 409
 
         # Check recruiter's notifications
         recruiter_notifs = client.get("/api/notifications", headers=recruiter_headers)
@@ -107,8 +111,34 @@ class TestNotificationTriggers:
         assert data["unread_count"] == 1
         notif = data["notifications"][0]
         assert notif["notification_type"] == "application_received"
-        assert job.title in notif["title"]
+        assert notif["reference_type"] == "application"
+        assert notif["reference_id"] == apply_res.json()["id"]
+        assert recruiter_job["title"] in notif["title"]
         assert "new candidate" in notif["message"]
+        detail = client.get(f"/api/applications/{notif['reference_id']}", headers=recruiter_headers)
+        assert detail.status_code == 200
+        assert detail.json()["job_id"] == recruiter_job["id"]
+
+    def test_repeating_same_status_does_not_send_another_notification(
+        self, client, candidate_application, login_headers
+    ):
+        recruiter_headers = login_headers(candidate_application["recruiter"])
+        applicant_headers = login_headers(candidate_application["applicant"])
+        app_id = candidate_application["application_id"]
+        for _ in range(2):
+            updated = client.patch(
+                f"/api/applications/{app_id}/status",
+                json={"status": "Under Review"},
+                headers=recruiter_headers,
+            )
+            assert updated.status_code == 200
+
+        notification_list = client.get("/api/notifications", headers=applicant_headers)
+        assert notification_list.status_code == 200
+        data = notification_list.json()
+        assert data["total_count"] == data["unread_count"] == 1
+        assert data["notifications"][0]["reference_type"] == "application"
+        assert data["notifications"][0]["reference_id"] == app_id
 
 # ==============================================================================
 # Test Cases for Notification Management
@@ -199,9 +229,13 @@ class TestNotificationManagement:
         notifs = client.get("/api/notifications", headers=applicant_headers).json()["notifications"]
         notif_id = notifs[0]["id"]
 
-        # Other user cannot delete this notification
-        other_user_res = client.delete(f"/api/notifications/{notif_id}", headers=recruiter_headers)
-        assert other_user_res.status_code == 403
+        # Other users cannot see it in their inbox or change it via its ID.
+        assert client.get("/api/notifications", headers=recruiter_headers).json()["total_count"] == 0
+        assert client.patch(
+            f"/api/notifications/{notif_id}/read", headers=recruiter_headers
+        ).status_code == 403
+        assert client.delete(f"/api/notifications/{notif_id}", headers=recruiter_headers).status_code == 403
+        assert client.get("/api/notifications", headers=applicant_headers).json()["unread_count"] == 1
 
         # Owner deletes notification
         delete_res = client.delete(f"/api/notifications/{notif_id}", headers=applicant_headers)
@@ -210,3 +244,25 @@ class TestNotificationManagement:
         # Verify it was removed
         remaining = client.get("/api/notifications", headers=applicant_headers).json()["notifications"]
         assert len(remaining) == 0
+
+    def test_status_notification_names_updating_recruiter(self, client, candidate_application, login_headers):
+        recruiter_headers = login_headers(candidate_application["recruiter"])
+        applicant_headers = login_headers(candidate_application["applicant"])
+        app_id = candidate_application["application_id"]
+
+        client.put(
+            "/api/profiles/me",
+            json={"first_name": "Jordan", "last_name": "Lee"},
+            headers=recruiter_headers,
+        )
+
+        res = client.patch(
+            f"/api/applications/{app_id}/status",
+            json={"status": "Interview"},
+            headers=recruiter_headers,
+        )
+        assert res.status_code == 200
+
+        notifs = client.get("/api/notifications", headers=applicant_headers).json()["notifications"]
+        assert len(notifs) == 1
+        assert "by Jordan Lee" in notifs[0]["message"]

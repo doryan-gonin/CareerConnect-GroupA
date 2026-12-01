@@ -4,14 +4,17 @@ import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from sqlite3 import SQLITE_CONSTRAINT_FOREIGNKEY
 
 from typing import Annotated, List
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from fastapi.responses import FileResponse
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from backend.database import get_session
 from backend.models import (
+    Application,
     User,
     Profile,
     ProfileLink,
@@ -21,6 +24,7 @@ from backend.models import (
     Resume,
     ProfileUpdate,
     ProfileResponse,
+    RecruiterProfileResponse,
     ProfileLinkCreate,
     ProfileLinkResponse,
     ProfileLanguageCreate,
@@ -51,6 +55,24 @@ def get_or_create_profile(user_id: int, session: Session) -> Profile:
 def read_my_profile(current_user: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]):
     return get_or_create_profile(current_user.id, session)
 
+def get_recruiter_attribution_map(
+    session: Session,
+    recruiter_ids: set[int],
+) -> dict[int, dict[str, str | None]]:
+    """Batch-load attribution from public profile fields only."""
+    if not recruiter_ids:
+        return {}
+    profiles = session.exec(select(Profile).where(Profile.user_id.in_(recruiter_ids))).all()
+    return {
+        profile.user_id: {
+            "name": f"{profile.first_name} {profile.last_name}".strip() or None,
+            "company": profile.company_name or None,
+            "title": profile.job_title or None,
+        }
+        for profile in profiles
+    }
+
+
 # Update profile
 @router.put("/me", response_model=ProfileResponse)
 def update_profile(payload: ProfileUpdate, current_user: Annotated[User, Depends(get_current_user)], session: Annotated[Session, Depends(get_session)]):
@@ -61,12 +83,49 @@ def update_profile(payload: ProfileUpdate, current_user: Annotated[User, Depends
         profile.first_name = payload.first_name
     if payload.last_name is not None:
         profile.last_name = payload.last_name
+    if payload.company_name is not None:
+        profile.company_name = payload.company_name.strip() or None
+    if payload.job_title is not None:
+        profile.job_title = payload.job_title.strip() or None
+    if payload.location is not None:
+        profile.location = payload.location.strip() or None
+    if payload.bio is not None:
+        profile.bio = payload.bio.strip() or None
 
     profile.last_updated = datetime.now(timezone.utc)
 
     session.commit()
     session.refresh(profile)
     return profile
+
+
+@router.get("/recruiters/{recruiter_id}", response_model=RecruiterProfileResponse)
+def read_recruiter_profile(
+    recruiter_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+):
+    """Return public profile details for a recruiter."""
+    recruiter = session.get(User, recruiter_id)
+    if not recruiter or not recruiter.is_recruiter:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recruiter profile not found.",
+        )
+
+    profile = get_or_create_profile(recruiter.id, session)
+    return RecruiterProfileResponse(
+        user_id=recruiter.id,
+        first_name=profile.first_name,
+        last_name=profile.last_name,
+        company_name=profile.company_name,
+        job_title=profile.job_title,
+        location=profile.location,
+        bio=profile.bio,
+        last_updated=profile.last_updated,
+        links=profile.links,
+        experience=profile.experience,
+    )
 
 
 # ----------------
@@ -361,25 +420,36 @@ def delete_resume(resume_id: int, current_user: Annotated[User, Depends(get_curr
     if not resume:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resume not found.")
 
-    was_default = resume.is_default
+    conflict_detail = "Cannot delete a resume attached to an application."
+    application_id = session.exec(
+        select(Application.id).where(Application.resume_id == resume_id).limit(1)
+    ).first()
+    if application_id is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict_detail)
 
-    # Delete file from server
-    if os.path.exists(resume.file_path):
-        os.remove(resume.file_path)
-
-    # Delete database entry
-    session.delete(resume)
-    session.commit()
-
-    # If deleted resume was default, assign the most recently uploaded resume as default
-    if was_default:
+    # Promote a fallback in the same transaction as deleting the default resume.
+    file_path = Path(resume.file_path)
+    if resume.is_default:
         fallback = session.exec(
             select(Resume)
-            .where(Resume.user_id == current_user.id)
+            .where(Resume.user_id == current_user.id, Resume.id != resume_id)
             .order_by(Resume.uploaded_at.desc())
-            ).first()
-
+            .limit(1)
+        ).first()
         if fallback:
             fallback.is_default = True
-            session.add(fallback)
-            session.commit()
+
+    session.delete(resume)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        # An application may have been submitted after the check above.
+        if (
+            getattr(exc.orig, "sqlite_errorcode", None) == SQLITE_CONSTRAINT_FOREIGNKEY
+            or getattr(exc.orig, "sqlstate", None) == "23503"  # PostgreSQL foreign key violation
+        ):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict_detail) from exc
+        raise
+
+    file_path.unlink(missing_ok=True)

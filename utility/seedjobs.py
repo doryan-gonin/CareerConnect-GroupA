@@ -1,9 +1,13 @@
 """
-Seed script to populate CareerConnect database with realistic job postings
-for testing and demonstration of Feature 2 (Job Search & Filtering).
+Disposable local development seeder for Job Search & Filtering.
+
+Uses a fixed test login and fictional vacancies with real company names.
+Never run this script (especially --reset) against Shipyard or restored data.
+Use utility/seed_demo.py for public synthetic acceptance fixtures.
 """
-import sys
 import argparse
+import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Ensure 'src' is in sys.path so 'backend' package is discoverable
@@ -331,8 +335,18 @@ def seed_jobs(reset: bool = False):
 
         added = 0
         skipped = 0
+        now = datetime.now(timezone.utc)
+        deadline_offsets_days = {
+            0: 14,
+            1: 1,
+            2: 7,
+            3: 30,
+            5: 21,
+            7: 2,
+            11: 45,
+        }
 
-        for job_data in SAMPLE_JOBS:
+        for idx, job_data in enumerate(SAMPLE_JOBS):
             # Check for existing job by title and company to avoid duplicates
             existing = session.exec(
                 select(Job).where(
@@ -345,9 +359,11 @@ def seed_jobs(reset: bool = False):
                 skipped += 1
                 continue
 
+            offset_days = deadline_offsets_days.get(idx)
             new_job = Job(
                 recruiter_id=recruiter.id,
                 is_active=True,
+                deadline=(now + timedelta(days=offset_days)) if offset_days is not None else None,
                 **job_data,
             )
             session.add(new_job)
@@ -359,8 +375,8 @@ def seed_jobs(reset: bool = False):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Seed CareerConnect database with sample job postings")
-    parser.add_argument("--reset", action="store_true", help="Delete all existing jobs before seeding")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reset", action="store_true", help="Delete all jobs and bookmarks in the disposable local database")
     args = parser.parse_args()
 
     seed_jobs(reset=args.reset)

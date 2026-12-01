@@ -3,9 +3,20 @@ import { defineConfig, devices } from '@playwright/test'
 // End-to-end tests run against a real backend + frontend.
 // Both servers use dedicated ports and a throwaway SQLite DB so they never
 // touch the dev servers (5173 / 8000) or the dev database.
-const BACKEND_PORT = 8010
-const FRONTEND_PORT = 5180
-const E2E_DB = 'src/frontend/e2e/.data/e2e.db' // relative to the repo root
+function e2ePort(key, fallback) {
+  const port = Number(process.env[key] ?? fallback)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`${key} must be a TCP port between 1 and 65535`)
+  }
+  return port
+}
+
+const BACKEND_PORT = e2ePort('E2E_BACKEND_PORT', 8010)
+const FRONTEND_PORT = e2ePort('E2E_FRONTEND_PORT', 5180)
+
+if (BACKEND_PORT === FRONTEND_PORT) {
+  throw new Error('E2E_BACKEND_PORT and E2E_FRONTEND_PORT must be different')
+}
 
 export const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`
 
@@ -28,25 +39,16 @@ export default defineConfig({
   ],
   webServer: [
     {
-      // Wipe the previous run's DB, then start the API from the repo root
-      command:
-        `uv run python -c "import pathlib; p = pathlib.Path('${E2E_DB}'); p.parent.mkdir(parents=True, exist_ok=True); p.unlink(missing_ok=True)"` +
-        ` && uv run uvicorn --app-dir src backend.main:app --host 127.0.0.1 --port ${BACKEND_PORT}`,
-      cwd: '../..',
+      command: `uv run --project ../.. python e2e/serve_backend.py ${BACKEND_PORT}`,
       url: `${BACKEND_URL}/`,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
       timeout: 120_000,
-      env: {
-        DATABASE_URL: `sqlite:///${E2E_DB}`,
-        UPLOAD_DIR: 'src/frontend/e2e/.data/uploads',
-        JWT_SECRET_KEY: process.env.JWT_SECRET_KEY || 'e2e-dummy-secret-key-not-for-production',
-        AI_MOCK_MODE: 'true',
-      },
     },
     {
       command: `npm run dev -- --host 127.0.0.1 --port ${FRONTEND_PORT} --strictPort`,
       url: `http://127.0.0.1:${FRONTEND_PORT}`,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 120_000,
       env: {
         VITE_API_BASE_URL: BACKEND_URL,

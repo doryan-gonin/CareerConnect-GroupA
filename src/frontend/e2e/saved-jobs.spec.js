@@ -134,4 +134,20 @@ test.describe('Saved jobs', () => {
     await expect(card).toBeVisible()
     await expect(page.getByTestId('bookmark-button')).toHaveCount(0)
   })
+
+  test('saved job with an approaching deadline displays Closing soon badge', async ({ page, request }) => {
+    const approachingDeadline = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+    const urgentJob = await createJob(request, recruiter, {
+      title: `Urgent E2E Job ${Date.now()}`,
+      deadline: approachingDeadline,
+    })
+    await saveJobViaApi(request, applicant, urgentJob.id)
+    await loginViaUi(page, applicant)
+
+    const savedSection = await openSavedJobsTab(page)
+    const item = savedSection.getByTestId('saved-job-item').filter({ hasText: urgentJob.title })
+    await expect(item).toHaveCount(1)
+    await expect(item.getByText('Closing soon', { exact: true })).toBeVisible()
+    await expect(item).toContainText('Deadline')
+  })
 })

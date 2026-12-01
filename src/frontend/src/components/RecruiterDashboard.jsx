@@ -8,16 +8,39 @@ import {
   getApplicantResume,
   updateApplicantStatus,
 } from '../api/jobs'
+import { getProfile } from '../api/profiles'
 import CreateJobForm from './CreateJobForm'
 import EditJobForm from './EditJobForm'
 import ApplicationStatusBadge from './ApplicationStatusBadge'
 import ResumeViewerModal from './ResumeViewerModal'
+import ApplicantDetailModal from './ApplicantDetailModal'
+import ProfileSection from './ProfileSection'
 import MarkdownView from './MarkdownView'
+import { formatDeadline } from '../utils/deadline'
 
-
+function sortRecruiterJobs(jobList, sortBy) {
+  return [...jobList].sort((a, b) => {
+    if (sortBy === 'recent_application') {
+      const aTime = a.latest_application_at ? new Date(a.latest_application_at).getTime() : null
+      const bTime = b.latest_application_at ? new Date(b.latest_application_at).getTime() : null
+      if (aTime !== null && bTime !== null && aTime !== bTime) {
+        return bTime - aTime
+      }
+      if (aTime !== null && bTime === null) return -1
+      if (aTime === null && bTime !== null) return 1
+    }
+    const aPosted = new Date(a.posted_at).getTime()
+    const bPosted = new Date(b.posted_at).getTime()
+    if (aPosted !== bPosted) return bPosted - aPosted
+    return (b.id || 0) - (a.id || 0)
+  })
+}
 
 export default function RecruiterDashboard({ token }) {
+  const [activeTab, setActiveTab] = useState('postings')
+  const [recruiterCompany, setRecruiterCompany] = useState('')
   const [jobs, setJobs] = useState([])
+  const [postingsSortBy, setPostingsSortBy] = useState('recent_application')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -29,6 +52,7 @@ export default function RecruiterDashboard({ token }) {
   const [applicants, setApplicants] = useState([])
   const [applicantsLoading, setApplicantsLoading] = useState(false)
   const [applicantsError, setApplicantsError] = useState('')
+  const [detailApplication, setDetailApplication] = useState(null)
 
   // Applicant filtering & sorting state
   const [selectedStatuses, setSelectedStatuses] = useState([])
@@ -83,7 +107,7 @@ export default function RecruiterDashboard({ token }) {
       setError('')
 
       try {
-        const data = await getMyJobs(token)
+        const data = await getMyJobs(token, postingsSortBy)
 
         if (!cancelled) {
           setJobs(data)
@@ -104,14 +128,36 @@ export default function RecruiterDashboard({ token }) {
     return () => {
       cancelled = true
     }
-  }, [token])
+  }, [token, postingsSortBy])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!token) return
+    getProfile(token)
+      .then((profile) => {
+        if (!cancelled && profile?.company_name) {
+          setRecruiterCompany(profile.company_name)
+        }
+      })
+      .catch(() => {
+        // Non-critical prefill lookup
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, activeTab])
 
   const activeJobs = jobs.filter(job => job.is_active)
   const closedJobs = jobs.filter(job => !job.is_active)
 
   // Add a newly published job to the dashboard.
   function handleJobCreated(newJob) {
-    setJobs(previous => [newJob, ...previous])
+    const normalizedJob = {
+      application_count: 0,
+      latest_application_at: null,
+      ...newJob,
+    }
+    setJobs(previous => sortRecruiterJobs([normalizedJob, ...previous], postingsSortBy))
     setShowCreateForm(false)
     setActionError('')
   }
@@ -120,7 +166,7 @@ export default function RecruiterDashboard({ token }) {
   function handleJobUpdated(updatedJob) {
     setJobs(previous =>
       previous.map(job =>
-        job.id === updatedJob.id ? updatedJob : job
+        job.id === updatedJob.id ? { ...job, ...updatedJob } : job
       )
     )
 
@@ -201,7 +247,7 @@ async function handleReopenJob(job) {
 
     setJobs(previous =>
       previous.map(item =>
-        item.id === job.id ? updatedJob : item
+        item.id === job.id ? { ...item, ...updatedJob } : item
       )
     )
   } catch (err) {
@@ -420,9 +466,23 @@ async function handleReopenJob(job) {
                 ...application,
                 status: updatedApplication.status,
                 updated_at: updatedApplication.updated_at,
+                updated_by_id: updatedApplication.updated_by_id,
+                updated_by_name: updatedApplication.updated_by_name,
               }
             : application
         )
+      )
+
+      setDetailApplication((prev) =>
+        prev && prev.id === applicationId
+          ? {
+              ...prev,
+              status: updatedApplication.status,
+              updated_at: updatedApplication.updated_at,
+              updated_by_id: updatedApplication.updated_by_id,
+              updated_by_name: updatedApplication.updated_by_name,
+            }
+          : prev
       )
 
       setStatusFeedback((prev) => ({
@@ -471,24 +531,57 @@ async function handleReopenJob(job) {
             Recruiter Dashboard
           </h1>
           <p className="text-sm text-gray-600">
-            Create jobs, manage postings, and review applicants.
+            Create jobs, manage postings, review applicants, and update your profile.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setShowCreateForm(previous => !previous)
-            setEditingJobId(null)
-          }}
-          className="rounded-md bg-purple-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-purple-700"
-        >
-          {showCreateForm ? 'Cancel' : '+ Create Job'}
-        </button>
+        {activeTab === 'postings' && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowCreateForm(previous => !previous)
+              setEditingJobId(null)
+            }}
+            className="rounded-md bg-purple-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-purple-700"
+          >
+            {showCreateForm ? 'Cancel' : '+ Create Job'}
+          </button>
+        )}
       </div>
 
+      {/* Dashboard Tabs */}
+      <div role="tablist" aria-label="Recruiter dashboard sections" className="flex gap-1 border-b border-gray-200">
+        {[
+          { id: 'postings', label: 'My Job Postings' },
+          { id: 'profile', label: 'My Profile' },
+        ].map((tab) => {
+          const isActive = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium transition ${
+                isActive
+                  ? 'border-purple-600 text-purple-700'
+                  : 'border-transparent text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {activeTab === 'profile' ? (
+        <ProfileSection token={token} isRecruiter />
+      ) : (
+        <>
       {showCreateForm && (
         <CreateJobForm
           token={token}
+          defaultCompanyName={recruiterCompany}
           onCreated={handleJobCreated}
           onCancel={() => setShowCreateForm(false)}
         />
@@ -536,13 +629,30 @@ async function handleReopenJob(job) {
 
       {/* Job postings */}
       <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-          <h2 className="text-lg font-medium text-gray-900">
-            My Job Postings
-          </h2>
-          <span className="text-xs text-gray-500">
-            {jobs.length} {jobs.length === 1 ? 'posting' : 'postings'}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2">
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-medium text-gray-900">
+              My Job Postings
+            </h2>
+            <span className="text-xs text-gray-500">
+              {jobs.length} {jobs.length === 1 ? 'posting' : 'postings'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="recruiter-postings-sort" className="text-xs text-gray-500">
+              Order by:
+            </label>
+            <select
+              id="recruiter-postings-sort"
+              aria-label="Order job postings by"
+              value={postingsSortBy}
+              onChange={(e) => setPostingsSortBy(e.target.value)}
+              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+            >
+              <option value="recent_application">Most Recent Applications</option>
+              <option value="posted_at">Newest Postings</option>
+            </select>
+          </div>
         </div>
 
         {loading && (
@@ -582,7 +692,7 @@ async function handleReopenJob(job) {
                     className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
                       job.is_active
                         ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20'
-                        : 'bg-gray-100 text-gray-600'
+                        : 'bg-red-50 text-red-700 ring-1 ring-red-600/20'
                     }`}
                   >
                     {job.is_active ? 'Active' : 'Closed'}
@@ -591,6 +701,16 @@ async function handleReopenJob(job) {
 
                 <p className="mt-1 text-xs text-gray-500">
                   {job.company_name} · {job.location} · <span className="text-gray-400">Job ID #{job.id}</span>
+                  {' · '}
+                  <span className="font-medium text-gray-600">
+                    {job.application_count ?? 0}{' '}
+                    {(job.application_count ?? 0) === 1 ? 'applicant' : 'applicants'}
+                  </span>
+                  {job.latest_application_at && (
+                    <span className="text-gray-400">
+                      {' · '}Latest application {new Date(job.latest_application_at).toLocaleDateString()}
+                    </span>
+                  )}
                 </p>
               </div>
             </div>
@@ -621,12 +741,19 @@ async function handleReopenJob(job) {
                 </p>
               </div>
 
-              <div className="col-span-2 sm:col-span-4">
+              <div className="col-span-2 sm:col-span-2">
                 <span className="text-gray-500">Salary Range:</span>
                 <p className="font-medium text-gray-900">
                   {job.salary_min != null || job.salary_max != null
                     ? `$${job.salary_min?.toLocaleString() ?? 'N/A'} – $${job.salary_max?.toLocaleString() ?? 'N/A'} CAD`
                     : 'N/A'}
+                </p>
+              </div>
+
+              <div className="col-span-2 sm:col-span-2">
+                <span className="text-gray-500">Application Deadline:</span>
+                <p className="font-medium text-gray-900">
+                  {formatDeadline(job.deadline) || 'No deadline'}
                 </p>
               </div>
             </div>
@@ -954,6 +1081,14 @@ async function handleReopenJob(job) {
                                 <option value="Rejected">Rejected</option>
                               </select>
 
+                              <button
+                                type="button"
+                                onClick={() => setDetailApplication({ ...application, job_id: job.id })}
+                                className="rounded-md border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-medium text-purple-700 transition hover:bg-purple-100"
+                              >
+                                View Details
+                              </button>
+
                               {application.resume_id != null && (
                                 <button
                                   type="button"
@@ -1002,6 +1137,32 @@ async function handleReopenJob(job) {
           </article>
         ))}
       </section>
+        </>
+      )}
+
+      {/* Detailed Applicant Modal */}
+      <ApplicantDetailModal
+        isOpen={detailApplication !== null}
+        onClose={() => setDetailApplication(null)}
+        application={detailApplication}
+        onOpenResume={() => {
+          if (detailApplication) {
+            handleOpenResumeModal(detailApplication.job_id, detailApplication)
+          }
+        }}
+        onUpdateStatus={(newStatus) => {
+          if (detailApplication) {
+            handleUpdateApplicationStatus(
+              detailApplication.job_id,
+              detailApplication.id,
+              newStatus
+            )
+          }
+        }}
+        isUpdatingStatus={
+          detailApplication !== null && updatingApplicationId === detailApplication.id
+        }
+      />
 
       {/* In-app Resume Viewer Modal */}
       <ResumeViewerModal

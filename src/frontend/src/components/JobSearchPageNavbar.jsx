@@ -24,11 +24,25 @@ const SORT_OPTIONS = [
     { label: 'Lowest Salary', sortBy: 'salary_min', sortOrder: 'asc' },
     { label: 'Most Hours', sortBy: 'max_hours_per_week', sortOrder: 'desc' },
     { label: 'Fewest Hours', sortBy: 'max_hours_per_week', sortOrder: 'asc' },
+    { label: 'Soonest Deadline', sortBy: 'deadline', sortOrder: 'asc' },
+
+    // Personalized job recommendations
+    { label: 'Suggested Postings', sortBy: 'suggestion', sortOrder: 'desc' },
 ]
 
-function JobSearchPageNavbar({ token, onLogout, isLoggingOut = false, onJobsLoaded, onNavigateDashboard, onReset }) {
+function JobSearchPageNavbar({
+    token,
+    onLogout,
+    isLoggingOut = false,
+    onJobsLoaded,
+    onNavigateDashboard,
+    onReset,
+    isRecruiter = false
+})  {
     const [keyword, setKeyWord] = useState('')
     const [error, setError] = useState('')
+    const [isLoading, setIsLoading] = useState(false)
+    const latestRequestRef = useRef(0)
     const [isCategoryOpen, setIsCategoryOpen] = useState(false)
     const [isScheduleOpen, setIsScheduleOpen] = useState(false)
     const [isJobTypeOpen, setIsJobTypeOpen] = useState(false)
@@ -105,47 +119,108 @@ function JobSearchPageNavbar({ token, onLogout, isLoggingOut = false, onJobsLoad
             page: 1,
         })
     }
+async function triggerSearch(overrides = {}) {
+    setError('')
 
-    async function triggerSearch(overrides = {}) {
-        setError('')
-        const effectiveKeyword = overrides.keyword !== undefined ? overrides.keyword : keyword
-        const effectiveLocation = overrides.location !== undefined ? overrides.location : location
-        const effectiveCategory = overrides.category !== undefined ? overrides.category : category
-        const effectiveJobType = overrides.jobType !== undefined ? overrides.jobType : jobType
-        const effectiveJobSchedule = overrides.jobSchedule !== undefined ? overrides.jobSchedule : jobSchedule
-        const effectiveSortBy = overrides.sortBy !== undefined ? overrides.sortBy : sortBy
-        const effectiveSortOrder = overrides.sortOrder !== undefined ? overrides.sortOrder : sortOrder
-        const effectivePage = overrides.page !== undefined ? overrides.page : 1
+    // Determine the active search parameters
+    const effectiveKeyword = overrides.keyword !== undefined
+        ? overrides.keyword : keyword
 
-        try {
-            const data = await searchJobs(token, {
-                keyword: effectiveKeyword,
-                location: effectiveLocation,
-                category: effectiveCategory,
-                jobType: effectiveJobType !== 'Job Type' ? effectiveJobType : undefined,
-                jobSchedule: effectiveJobSchedule !== 'Schedule' ? effectiveJobSchedule : undefined,
-                sortBy: effectiveSortBy || undefined,
-                sortOrder: effectiveSortOrder || undefined,
-                page: effectivePage,
-            })
-            onJobsLoaded(data.jobs, {
-                page: data.page,
-                totalPages: data.total_pages,
-                total: data.total,
-                limit: data.limit,
-                onPageChange: (newPage) => triggerSearch({ page: newPage }),
-            })
-        } catch (err) {
-            onJobsLoaded([], {
-                page: 1,
-                totalPages: 0,
-                total: 0,
-                limit: 20,
-                onPageChange: (newPage) => triggerSearch({ page: newPage }),
-            })
-            setError(err.message)
+    const effectiveLocation = overrides.location !== undefined
+        ? overrides.location : location
+
+    const effectiveCategory = overrides.category !== undefined
+        ? overrides.category : category
+
+    const effectiveJobType = overrides.jobType !== undefined
+        ? overrides.jobType : jobType
+
+    const effectiveJobSchedule = overrides.jobSchedule !== undefined
+        ? overrides.jobSchedule : jobSchedule
+
+    const effectiveSortBy = overrides.sortBy !== undefined
+        ? overrides.sortBy : sortBy
+
+    const effectiveSortOrder = overrides.sortOrder !== undefined
+        ? overrides.sortOrder : sortOrder
+
+    const effectivePage = overrides.page !== undefined
+        ? overrides.page : 1
+
+    // Preserve filters and sorting during pagination
+    const activeFilters = {
+        keyword: effectiveKeyword,
+        location: effectiveLocation,
+        category: effectiveCategory,
+        jobType: effectiveJobType,
+        jobSchedule: effectiveJobSchedule,
+        sortBy: effectiveSortBy,
+        sortOrder: effectiveSortOrder,
+    }
+
+    const handlePageChange = (newPage) => {
+        triggerSearch({
+            ...activeFilters,
+            page: newPage,
+        })
+    }
+
+    // Identify the latest request
+    const requestId = ++latestRequestRef.current
+
+    setIsLoading(true)
+
+    try {
+        const data = await searchJobs(token, {
+            keyword: effectiveKeyword,
+            location: effectiveLocation,
+            category: effectiveCategory,
+
+            jobType: effectiveJobType !== 'Job Type'
+                ? effectiveJobType : undefined,
+
+            jobSchedule: effectiveJobSchedule !== 'Schedule'
+                ? effectiveJobSchedule : undefined,
+
+            sortBy: effectiveSortBy || undefined,
+            sortOrder: effectiveSortOrder || undefined,
+            page: effectivePage,
+        })
+
+        // Ignore outdated responses
+        if (requestId !== latestRequestRef.current) return
+
+        onJobsLoaded(data.jobs, {
+            page: data.page,
+            totalPages: data.total_pages,
+            total: data.total,
+            limit: data.limit,
+            onPageChange: handlePageChange,
+        })
+
+    } catch (err) {
+
+        // Ignore errors from outdated requests
+        if (requestId !== latestRequestRef.current) return
+
+        onJobsLoaded([], {
+            page: 1,
+            totalPages: 0,
+            total: 0,
+            limit: 20,
+            onPageChange: handlePageChange,
+        })
+
+        setError(err.message)
+
+    } finally {
+
+        // Only the latest request controls loading
+        if (requestId === latestRequestRef.current) {
+            setIsLoading(false)
         }
     }
+}
 
     useEffect(() => {
         triggerSearch()
@@ -401,55 +476,75 @@ function JobSearchPageNavbar({ token, onLogout, isLoggingOut = false, onJobsLoad
                                 )}
                             </div>
 
-                            <div ref={orderRef} className="relative inline-block">
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setIsOrderOpen(!isOrderOpen)
-                                        setIsCategoryOpen(false)
-                                        setIsScheduleOpen(false)
-                                        setIsJobTypeOpen(false)
-                                    }}
-                                    className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 max-w-44 truncate"
-                                    title={orderDisplay}
-                                >
-                                    {orderDisplay} ▾
-                                </button>
+                          <div ref={orderRef} className="relative inline-block">
 
-                                {isOrderOpen && (
-                                    <div className="absolute left-0 top-full mt-2 min-w-48 rounded-xl bg-white border border-gray-200 shadow-lg z-20 py-1">
-                                        <button
-                                            type="button"
-                                            className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700 font-medium border-b border-gray-100"
-                                            onClick={() => {
-                                                setOrderDisplay('Order')
-                                                setSortBy('')
-                                                setSortOrder('')
-                                                setIsOrderOpen(false)
-                                                triggerSearch({ sortBy: '', sortOrder: '' })
-                                            }}
-                                        >
-                                            Default Order
-                                        </button>
-                                        {SORT_OPTIONS.map((opt) => (
-                                            <button
-                                                key={opt.label}
-                                                type="button"
-                                                className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700"
-                                                onClick={() => {
-                                                    setOrderDisplay(opt.label)
-                                                    setSortBy(opt.sortBy)
-                                                    setSortOrder(opt.sortOrder)
-                                                    setIsOrderOpen(false)
-                                                    triggerSearch({ sortBy: opt.sortBy, sortOrder: opt.sortOrder })
-                                                }}
-                                            >
-                                                {opt.label}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+    <button
+        type="button"
+        onClick={() => {
+            setIsOrderOpen(!isOrderOpen)
+            setIsCategoryOpen(false)
+            setIsScheduleOpen(false)
+            setIsJobTypeOpen(false)
+        }}
+        className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 max-w-44 truncate"
+        title={orderDisplay}
+    >
+        {orderDisplay} ▾
+    </button>
+
+    {isOrderOpen && (
+        <div className="absolute left-0 top-full mt-2 min-w-48 rounded-xl bg-white border border-gray-200 shadow-lg z-20 py-1">
+
+            {/* Restore default sorting */}
+            <button
+                type="button"
+                className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700 font-medium border-b border-gray-100"
+                onClick={() => {
+                    setOrderDisplay('Order')
+                    setSortBy('')
+                    setSortOrder('')
+                    setIsOrderOpen(false)
+
+                    triggerSearch({
+                        sortBy: '',
+                        sortOrder: '',
+                    })
+                }}
+            >
+                Default Order
+            </button>
+
+            {/* Display sorting options based on user role */}
+            {SORT_OPTIONS.filter(
+                (opt) => !isRecruiter || opt.sortBy !== 'suggestion'
+            ).map((opt) => (
+                <button
+                    key={opt.label}
+                    type="button"
+                    className="block w-full hover:bg-purple-50 text-left px-4 py-2 text-sm text-gray-700"
+                    onClick={() => {
+
+                        // Update the selected sorting option
+                        setOrderDisplay(opt.label)
+                        setSortBy(opt.sortBy)
+                        setSortOrder(opt.sortOrder)
+                        setIsOrderOpen(false)
+
+                        // Retrieve jobs using the selected sorting option
+                        triggerSearch({
+                            sortBy: opt.sortBy,
+                            sortOrder: opt.sortOrder,
+                        })
+                    }}
+                >
+                    {opt.label}
+                </button>
+            ))}
+
+        </div>
+    )}
+
+</div>
 
                             <button
                                 type="submit"
@@ -467,9 +562,21 @@ function JobSearchPageNavbar({ token, onLogout, isLoggingOut = false, onJobsLoad
                             Reset
                         </button>
                     </div>
+                    {isLoading && (
+    <p
+        role="status"
+        className="mt-2 rounded-md bg-purple-50 px-3 py-2 text-sm text-purple-700"
+    >
+        {sortBy === 'suggestion'
+            ? 'Finding personalized job recommendations...'
+            : 'Searching jobs...'}
+    </p>
+)}
 
                     {error && (
-                        <p className="mt-2 w-full rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+                        <p 
+                        role ="alert"
+                        className="mt-2 w-full rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
                             {error}
                         </p>
                     )}

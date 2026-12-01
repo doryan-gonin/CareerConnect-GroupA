@@ -4,6 +4,11 @@ import SliderNumberInput from './SliderNumberInput'
 import MarkdownEditor from './MarkdownEditor'
 import LocationAutocomplete from './LocationAutocomplete'
 import {
+  fromDateTimeLocalInput,
+  toDateTimeLocalInput,
+  validateFutureDeadline,
+} from '../utils/deadline'
+import {
   JOB_TYPES,
   JOB_SCHEDULES,
   PRESET_CATEGORIES,
@@ -31,6 +36,7 @@ export default function EditJobForm({
     max_hours_per_week: job.max_hours_per_week ?? '',
     salary_min: job.salary_min ?? '',
     salary_max: job.salary_max ?? '',
+    deadline: toDateTimeLocalInput(job.deadline),
   })
 
   const [categorySelect, setCategorySelect] = useState(
@@ -73,8 +79,9 @@ export default function EditJobForm({
       return
     }
 
+    const { deadline, ...fields } = form
     const payload = {
-      ...form,
+      ...fields,
       category: finalCategory,
       min_hours_per_week:
         form.min_hours_per_week === '' || form.min_hours_per_week == null
@@ -92,6 +99,20 @@ export default function EditJobForm({
         form.salary_max === '' || form.salary_max == null
           ? null
           : Number(form.salary_max),
+    }
+
+    // An untouched datetime-local field can be elapsed or display less precision
+    // than the stored deadline. Do not validate or resubmit it.
+    if (deadline !== toDateTimeLocalInput(job.deadline)) {
+      const updatedDeadline = fromDateTimeLocalInput(deadline)
+      const deadlineError = deadline && !updatedDeadline
+        ? 'Please enter a valid application deadline.'
+        : validateFutureDeadline(updatedDeadline)
+      if (deadlineError) {
+        setError(deadlineError)
+        return
+      }
+      payload.deadline = updatedDeadline
     }
 
     if (
@@ -329,6 +350,33 @@ export default function EditJobForm({
             unit="CAD"
             placeholder="Optional"
           />
+        </div>
+      </div>
+
+      {/* Row 7: Application Deadline */}
+      <div className="mt-5 border-t border-gray-200/80 pt-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block max-w-xs flex-1">
+            <span className="mb-1 block text-xs font-medium text-gray-700">
+              Application Deadline <span className="text-[11px] font-normal text-gray-400">(Optional)</span>
+            </span>
+            <input
+              type="datetime-local"
+              name="deadline"
+              value={form.deadline}
+              onChange={handleChange}
+              className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+            />
+          </label>
+          {form.deadline && (
+            <button
+              type="button"
+              onClick={() => setForm(prev => ({ ...prev, deadline: '' }))}
+              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+            >
+              Clear deadline
+            </button>
+          )}
         </div>
       </div>
 

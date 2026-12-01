@@ -22,12 +22,16 @@ const LINK_TYPES = [
 
 const FLUENCY_LEVELS = ['Basic', 'Intermediate', 'Fluent', 'Native']
 
-function ProfileSection({ token }) {
+function ProfileSection({ token, isRecruiter = false }) {
   const [profile, setProfile] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isEditing, setIsEditing] = useState(false)
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
+  const [companyName, setCompanyName] = useState('')
+  const [jobTitle, setJobTitle] = useState('')
+  const [location, setLocation] = useState('')
+  const [bio, setBio] = useState('')
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -56,6 +60,10 @@ function ProfileSection({ token }) {
           setProfile(data)
           setFirstName(data.first_name || '')
           setLastName(data.last_name || '')
+          setCompanyName(data.company_name || '')
+          setJobTitle(data.job_title || '')
+          setLocation(data.location || '')
+          setBio(data.bio || '')
         }
       } catch (err) {
         if (isMounted) {
@@ -84,7 +92,11 @@ function ProfileSection({ token }) {
     setIsSaving(true)
 
     try {
-      const updated = await updateProfile(token, { firstName, lastName })
+      const updated = await updateProfile(token, {
+        firstName,
+        lastName,
+        ...(isRecruiter ? { companyName, jobTitle, location, bio } : {}),
+      })
       setProfile(updated)
       setIsEditing(false)
       setSuccess('Profile updated successfully.')
@@ -98,6 +110,10 @@ function ProfileSection({ token }) {
   function handleCancel() {
     setFirstName(profile?.first_name || '')
     setLastName(profile?.last_name || '')
+    setCompanyName(profile?.company_name || '')
+    setJobTitle(profile?.job_title || '')
+    setLocation(profile?.location || '')
+    setBio(profile?.bio || '')
     setIsEditing(false)
     setError('')
   }
@@ -275,6 +291,53 @@ function ProfileSection({ token }) {
             />
           </label>
 
+          {isRecruiter && (
+            <>
+              <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+                Company
+                <input
+                  type="text"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="e.g. Acme Corp"
+                  className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+                Job Title
+                <input
+                  type="text"
+                  value={jobTitle}
+                  onChange={(e) => setJobTitle(e.target.value)}
+                  placeholder="e.g. Senior Technical Recruiter"
+                  className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+                Location
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="e.g. Montreal, QC"
+                  className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500"
+                />
+              </label>
+
+              <div className="flex flex-col gap-1 text-sm font-medium text-gray-700">
+                <span>About / Bio</span>
+                <MarkdownEditor
+                  value={bio}
+                  onChange={setBio}
+                  placeholder="Tell candidates about yourself and the teams you hire for (Markdown supported)..."
+                  rows={4}
+                />
+              </div>
+            </>
+          )}
+
           <div className="flex items-center gap-3 pt-2">
             <button
               type="submit"
@@ -308,6 +371,42 @@ function ProfileSection({ token }) {
               {profile?.last_name || <span className="italic text-gray-400">Not provided</span>}
             </dd>
           </div>
+
+          {isRecruiter && (
+            <>
+              <div className="flex flex-col sm:flex-row sm:justify-between">
+                <dt className="text-gray-500">Company</dt>
+                <dd className="font-medium text-gray-900">
+                  {profile?.company_name || <span className="italic text-gray-400">Not provided</span>}
+                </dd>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:justify-between">
+                <dt className="text-gray-500">Job Title</dt>
+                <dd className="font-medium text-gray-900">
+                  {profile?.job_title || <span className="italic text-gray-400">Not provided</span>}
+                </dd>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:justify-between">
+                <dt className="text-gray-500">Location</dt>
+                <dd className="font-medium text-gray-900">
+                  {profile?.location || <span className="italic text-gray-400">Not provided</span>}
+                </dd>
+              </div>
+
+              <div className="flex flex-col gap-1 border-t border-gray-100 pt-3">
+                <dt className="text-gray-500">About / Bio</dt>
+                <dd className="text-gray-900">
+                  {profile?.bio ? (
+                    <MarkdownView content={profile.bio} />
+                  ) : (
+                    <span className="italic text-gray-400">Not provided</span>
+                  )}
+                </dd>
+              </div>
+            </>
+          )}
 
           {profile?.last_updated && (
             <div className="flex flex-col sm:flex-row sm:justify-between border-t border-gray-100 pt-3">

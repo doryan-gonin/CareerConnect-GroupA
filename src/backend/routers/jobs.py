@@ -1,7 +1,7 @@
 from pathlib import Path
 from fastapi.responses import FileResponse
 import math
-from typing import Annotated, List
+from typing import Annotated, List, Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlmodel import Session, select, col, or_, func
 
@@ -19,6 +19,8 @@ from backend.models import (
     JobUpdate,
     JobResponse,
     JobListResponse,
+    RecruiterJobResponse,
+    JobApplicantResponse,
     Resume,
     Application,
     ApplicationStatus,
@@ -34,26 +36,73 @@ from backend.dependencies import (
     get_current_recruiter,
     get_current_applicant,
 )
+from backend.routers.profiles import get_recruiter_attribution_map
+from backend.services.deadline_service import (
+    active_deadline_filter,
+    as_utc,
+    is_job_expired,
+    normalize_deadline,
+    utc_now,
+)
 from backend.services.notification_service import notify_new_application_received
 from backend.services.suggestion_service import get_cached_suggestions, refresh_suggestions
 
 router = APIRouter(tags=["Jobs"])
-@router.get("/mine", response_model=List[JobResponse])
+@router.get("/mine", response_model=List[RecruiterJobResponse])
 def list_my_jobs(
     current_user: Annotated[User, Depends(get_current_recruiter)],
     session: Annotated[Session, Depends(get_session)],
+    sort_by: Literal["recent_application", "posted_at"] = Query(
+        default="recent_application",
+        description="Sort postings by most recent application or posting date",
+    ),
 ):
     """
     Return all job postings created by the authenticated recruiter,
-    including active and closed postings.
+    including active and closed postings, ordered by most recent application by default.
     """
+    app_count_col = func.count(Application.id)
+    latest_app_col = func.max(Application.applied_at)
     statement = (
-        select(Job)
+        select(Job, app_count_col, latest_app_col)
+        .outerjoin(Application, Application.job_id == Job.id)
         .where(Job.recruiter_id == current_user.id)
-        .order_by(col(Job.posted_at).desc())
+        .group_by(Job.id)
     )
 
-    return session.exec(statement).all()
+    if sort_by == "posted_at":
+        statement = statement.order_by(col(Job.posted_at).desc(), col(Job.id).desc())
+    else:
+        statement = statement.order_by(
+            latest_app_col.desc().nullslast(),
+            col(Job.posted_at).desc(),
+            col(Job.id).desc(),
+        )
+
+    rows = session.exec(statement).all()
+    return [
+        RecruiterJobResponse(
+            id=job.id,
+            recruiter_id=job.recruiter_id,
+            title=job.title,
+            company_name=job.company_name,
+            description=job.description,
+            location=job.location,
+            category=job.category,
+            job_type=job.job_type,
+            job_schedule=job.job_schedule,
+            min_hours_per_week=job.min_hours_per_week,
+            max_hours_per_week=job.max_hours_per_week,
+            salary_min=job.salary_min,
+            salary_max=job.salary_max,
+            is_active=job.is_active,
+            posted_at=job.posted_at,
+            deadline=job.deadline,
+            application_count=int(app_count or 0),
+            latest_application_at=latest_app_at,
+        )
+        for job, app_count, latest_app_at in rows
+    ]
 
 
 @router.post("/suggestions/refresh")
@@ -61,7 +110,7 @@ def refresh_job_suggestions(
     current_user: Annotated[User, Depends(get_current_applicant)],
     session: Annotated[Session, Depends(get_session)],
 ):
-    """Refresh the login-time recommendation cache on demand."""
+    """Regenerate and cache recommendations for the current applicant."""
     rows = refresh_suggestions(session, current_user)
     return {"count": len(rows), "generated_at": max((row.generated_at for row in rows), default=None)}
 
@@ -88,7 +137,7 @@ def list_jobs(
     Search and filter active job opportunities with pagination.
     Returns full job objects so clients can render listing cards without subsequent API calls.
     """
-    conditions = [Job.is_active == True]
+    conditions = [Job.is_active == True, active_deadline_filter()]
 
     if keyword and keyword.strip():
         term = f"%{keyword.strip()}%"
@@ -158,6 +207,7 @@ def list_jobs(
         JobSortBy.SALARY_MAX: Job.salary_max,
         JobSortBy.SALARY_MIN: Job.salary_min,
         JobSortBy.HOURS_MAX: Job.max_hours_per_week,
+        JobSortBy.DEADLINE: Job.deadline,
     }
 
     sort_column = sort_columns.get(sort_by)
@@ -212,7 +262,7 @@ def list_jobs(
         data = {field: getattr(job, field) for field in (
             "id", "recruiter_id", "title", "company_name", "description", "location", "category",
             "job_type", "job_schedule", "min_hours_per_week", "max_hours_per_week", "salary_min",
-            "salary_max", "is_active", "posted_at")}
+            "salary_max", "is_active", "posted_at", "deadline")}
         data.update(ai_suggested=bool(suggestion), suggestion_score=suggestion.score if suggestion else None,
                     suggestion_justification=suggestion.justification if suggestion else None)
         response_jobs.append(JobResponse(**data))
@@ -269,7 +319,7 @@ def _filter_and_sort_applications(
     return sorted(filtered, key=lambda app: app.applied_at, reverse=reverse)
 
 
-@router.get("/{job_id}/applications")
+@router.get("/{job_id}/applications", response_model=List[JobApplicantResponse])
 def get_job_applications(
     job_id: int,
     current_user: Annotated[User, Depends(get_current_recruiter)],
@@ -306,7 +356,12 @@ def get_job_applications(
         sort_order=sort_order,
     )
 
-    results = []
+    updater_ids = {
+        app.updated_by_id for app in applications if app.updated_by_id is not None
+    }
+    attribution_map = get_recruiter_attribution_map(session, updater_ids)
+
+    results: List[JobApplicantResponse] = []
 
     for application in applications:
         applicant = session.get(User, application.applicant_id)
@@ -329,26 +384,36 @@ def get_job_applications(
 
         first_name = profile.first_name if profile else ""
         last_name = profile.last_name if profile else ""
+        updater = (
+            attribution_map.get(application.updated_by_id, {})
+            if application.updated_by_id is not None
+            else {}
+        )
 
-        results.append({
-            "id": application.id,
-            "job_id": application.job_id,
-            "applicant_id": application.applicant_id,
-            "applicant_name": (
+        results.append(JobApplicantResponse(
+            id=application.id,
+            job_id=application.job_id,
+            applicant_id=application.applicant_id,
+            applicant_name=(
                 f"{first_name} {last_name}".strip()
                 or f"Applicant #{application.applicant_id}"
             ),
-            "applicant_email": (
+            applicant_email=(
                 str(applicant.email_address) if applicant else None
             ),
-            "resume_id": resume.id if resume else None,
-            "resume_name": resume.file_name if resume else None,
-            "cover_letter": application.cover_letter,
-            "languages": application.languages or [],
-            "status": application.status,
-            "applied_at": application.applied_at,
-            "updated_at": application.updated_at,
-        })
+            resume_id=resume.id if resume else None,
+            resume_name=resume.file_name if resume else None,
+            cover_letter=application.cover_letter,
+            links=application.links or [],
+            languages=application.languages or [],
+            education=application.education or [],
+            experience=application.experience or [],
+            status=application.status,
+            applied_at=application.applied_at,
+            updated_at=application.updated_at,
+            updated_by_id=application.updated_by_id,
+            updated_by_name=updater.get("name"),
+        ))
 
     return results
 
@@ -441,7 +506,7 @@ def get_job_by_id(
     Returns 404 if not found or inactive.
     """
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_active or is_job_expired(job):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job posting not found.",
@@ -472,7 +537,7 @@ def record_job_view(
 ):
     """Record the first view of an active job for the current user."""
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_active or is_job_expired(job):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job posting not found.",
@@ -499,6 +564,13 @@ def create_job(
     Create a new job posting. Requires user authentication.
     Links the job to the current authenticated user as recruiter.
     """
+    normalized_deadline = normalize_deadline(payload.deadline)
+    if normalized_deadline is not None and as_utc(normalized_deadline) <= utc_now():
+        raise HTTPException(
+            status_code=422,
+            detail="Job deadline must be in the future.",
+        )
+
     job = Job(
         recruiter_id=current_user.id,
         title=payload.title,
@@ -512,6 +584,7 @@ def create_job(
         max_hours_per_week=payload.max_hours_per_week,
         salary_min=payload.salary_min,
         salary_max=payload.salary_max,
+        deadline=normalized_deadline,
     )
     session.add(job)
     session.commit()
@@ -543,6 +616,30 @@ def update_job(
         )
 
     update_data = payload.model_dump(exclude_unset=True)
+    now = utc_now()
+    if "deadline" in update_data:
+        normalized_deadline = normalize_deadline(update_data["deadline"])
+        if normalized_deadline == normalize_deadline(job.deadline):
+            del update_data["deadline"]
+        elif normalized_deadline is not None and normalized_deadline <= now:
+            raise HTTPException(
+                status_code=422,
+                detail="Job deadline must be in the future.",
+            )
+        else:
+            update_data["deadline"] = normalized_deadline
+
+    effective_deadline = update_data.get("deadline", job.deadline)
+    if (
+        update_data.get("is_active") is True
+        and effective_deadline is not None
+        and as_utc(effective_deadline) <= now
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Cannot activate a job posting whose deadline has passed. Extend or clear the deadline first.",
+        )
+
     for field, value in update_data.items():
         setattr(job, field, value)
 
@@ -593,7 +690,7 @@ def apply_to_job(
     - Prevents duplicate applications for the same job by the same user.
     """
     job = session.get(Job, job_id)
-    if not job or not job.is_active:
+    if not job or not job.is_active or is_job_expired(job):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job posting not found or is no longer active.",
@@ -726,6 +823,7 @@ def apply_to_job(
         status=ApplicationStatus.APPLIED,
     )
     session.add(application)
+    session.flush()  # Assign the ID used by the notification before committing both.
 
     # Notify recruiter about the new application
     notify_new_application_received(

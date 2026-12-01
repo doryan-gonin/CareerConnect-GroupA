@@ -1,20 +1,21 @@
 # ENTRYPOINT
-from os import getenv
 from contextlib import asynccontextmanager
+from os import getenv
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.database import init_db
 from backend.routers import auth, profiles, jobs, applications, analytics, notifications, interview, saved_jobs
+from backend.services.deadline_service import deadline_scheduler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Code here runs once on startup
-    if getenv("TESTING", "").lower() not in ("true", "1"):
-        init_db()
-
-    yield
-
-    # Code here runs once when server closes
+    if getenv("TESTING", "").lower() in ("true", "1"):
+        yield
+        return
+    init_db()
+    async with deadline_scheduler(enabled=True):
+        yield
 
 app = FastAPI(title = "CareerConnect", lifespan=lifespan)
 
