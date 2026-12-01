@@ -3,6 +3,7 @@ import JobSearchPageNavbar from './JobSearchPageNavbar'
 import ApplicationStatusBadge from './ApplicationStatusBadge'
 import MarkdownView from './MarkdownView'
 import BookmarkButton from './BookmarkButton'
+import JobSuggestionBadge from './JobSuggestionBadge'
 import { getMyApplications } from '../api/applications'
 import { recordJobView } from '../api/jobs'
 import { getSavedJobIds, saveJob, unsaveJob } from '../api/savedJobs'
@@ -104,6 +105,7 @@ function JobSearchPage({ token, onLogout, isLoggingOut, onNavigateDashboard, onV
                 onLogout={onLogout}
                 isLoggingOut={isLoggingOut}
                 onNavigateDashboard={onNavigateDashboard}
+                isRecruiter={isRecruiter}
             />
             <div className="mx-auto flex max-w-5xl gap-6 px-4 py-8">
                 <div className="flex flex-col gap-3">
@@ -131,6 +133,11 @@ function JobSearchPage({ token, onLogout, isLoggingOut, onNavigateDashboard, onV
                             <p>{job.company_name}</p>
                             <p>{job.job_schedule}</p>
                             <p>{job.location}</p>
+
+                            {/* Personalized AI recommendation */}
+                            {!isRecruiter && (
+                                 <JobSuggestionBadge job={job} />
+)}
                             {job.deadline && (
                                 <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
                                     <span>Deadline: {formatDeadline(job.deadline)}</span>
@@ -277,6 +284,12 @@ function JobSearchPage({ token, onLogout, isLoggingOut, onNavigateDashboard, onV
                                     Deadline: <span className="font-medium">{formatDeadline(selectedJob.deadline)}</span>
                                 </p>
                             )}
+
+                            {/* Explain why the selected posting was recommended */}
+{!isRecruiter && (
+    <JobSuggestionBadge job={selectedJob} />
+)}
+
                             <div className="mt-3 border-t border-gray-100 pt-3">
                                 <span className="block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
                                     Job Description
